@@ -56,10 +56,10 @@ def test_the_failure_stop_can_be_turned_off(tmp_path):
     assert meta(h)["status"] == "done"
 
 
-def test_unattended_runs_stop_at_100_calls_and_interactive_ones_do_not(tmp_path):
+def test_unattended_runs_stop_at_150_calls_and_interactive_ones_do_not(tmp_path):
     headless = session.create(tmp_path, interactive=False)
     agent = load_runtime(headless).Agent(headless)
     agent.load_config()
-    assert agent.cfg["max_turns"] == 100
+    assert agent.cfg["max_turns"] == 150
     interactive = json.loads((session.create(tmp_path, interactive=True) / "config.json").read_text())
     assert interactive["max_turns"] is None

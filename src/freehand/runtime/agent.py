@@ -217,7 +217,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "tool_output_max_chars": 40000,
     "image_max_bytes": 4000000,
     "status_line": True,
-    "max_turns": 100,
+    "max_turns": 150,
     "max_same_failures": 3,
     "max_cost_usd": None,
     "pricing_per_token": None,
