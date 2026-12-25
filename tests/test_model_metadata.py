@@ -137,3 +137,17 @@ def test_bundle_lookup_returns_independent_values_and_missing_snapshot_is_option
             raise FileNotFoundError("snapshot unavailable")
         patch.setattr(Path, "read_text", missing)
         assert modelmetadata.bundled.__wrapped__() == {}
+
+
+@pytest.mark.parametrize("model", ["glm-5.4", "glm-5.3", "glm-5.3-flash"])
+def test_glm_limits_and_prices_are_z_ais_own(model):
+    from freehand.runtime.agent import PRICING
+
+    metadata = session.model_metadata(model, cache={})
+    assert metadata["context_window"] == 1048576 and metadata["max_output_tokens"] == 131072
+    assert PRICING[model]["cached_input"] < PRICING[model]["input"] < PRICING[model]["output"]
+
+
+def test_the_glm_coding_plan_has_its_own_address():
+    assert session.service_of("openai-chat", "https://api.z.ai/api/coding/paas/v4") == "zai-coding"
+    assert session.service_of("openai-chat", "https://api.z.ai/api/paas/v4") == "zai"

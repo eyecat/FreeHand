@@ -798,8 +798,12 @@ def _chat_effort(effort: Any, host: str, slug: str) -> dict[str, Any]:
         return {}
     if host.endswith(("bigmodel.cn", "z.ai")) or slug.startswith(("glm-4.5", "glm-4.6", "glm-4.7", "glm-5")):
         if re.match(r"glm-(?:5\.[3-9]|[6-9])", slug):     # GLM-5.3 and later always think; disabled -> error
-            return {"thinking": {"type": "enabled"}} if off else {"thinking": {"type": "enabled"},
-                                                                  "reasoning_effort": eff}
+            thinking: dict[str, Any] = {"type": "enabled"}
+            if host.endswith(("bigmodel.cn", "z.ai")):
+                # Before 5.4 the standard endpoint drops earlier turns' reasoning unless told not to. Every status line
+                # is a user message, so that would rewrite the cached prefix on each request.
+                thinking["clear_thinking"] = False
+            return {"thinking": thinking} if off else {"thinking": thinking, "reasoning_effort": eff}
         if slug.startswith("glm-5.2") and not off:
             return {"thinking": {"type": "enabled"}, "reasoning_effort": eff}
         return {"thinking": {"type": "disabled" if off else "enabled"}}

@@ -73,6 +73,9 @@ SERVICES: dict[str, dict[str, Any]] = {
                 "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen3.8-max"},
     "zai": {"label": "Z.ai GLM", "provider": providers.CHAT, "api_key_env": "ZAI_API_KEY",
             "api_base": "https://api.z.ai/api/paas/v4", "model": "glm-5.3"},
+    # The subscription's own address: the same key at the address above would be billed per token instead.
+    "zai-coding": {"label": "Z.ai GLM Coding Plan", "provider": providers.CHAT, "api_key_env": "ZAI_API_KEY",
+                   "api_base": "https://api.z.ai/api/coding/paas/v4", "model": "glm-5.3-flash"},
     "zhipu": {"label": "Zhipu GLM (CN)", "provider": providers.CHAT, "api_key_env": "ZHIPU_API_KEY",
               "api_base": "https://open.bigmodel.cn/api/paas/v4", "model": "glm-5.3"},
     "minimax": {"label": "MiniMax", "provider": providers.CHAT, "api_key_env": "MINIMAX_API_KEY",
@@ -135,11 +138,14 @@ CONTEXT_WINDOWS = {"gpt-6.2-astra": 1050000, "gpt-6.2-sol": 1050000, "gpt-6.1-te
                    "deepseek-chat": 128000, "deepseek-reasoner": 128000,
                    "kimi-k3.1-pro": 1048576, "kimi-k3": 1048576, "kimi-k2.7-code": 262144, "kimi-k2.6": 262144,
                    "qwen4-max": 1000000, "qwen3.8-max": 1000000, "qwen3.8-flash": 1000000,
-                   "glm-5.3": 1048576, "glm-5.3-flash": 1048576, "glm-5": 200000, "glm-4.7": 200000,
+                   "glm-5.4": 1048576, "glm-5.3": 1048576, "glm-5.3-flash": 1048576,
+                   "glm-5.3-flashx": 1048576, "glm-5": 200000, "glm-4.7": 200000,
                    "MiniMax-M3": 1000000, "MiniMax-M3.1-Flash": 1048576, "minimax-m3": 1000000,
                    "minimax-m3.1-flash": 1048576, "mistral-large-4": 1048576, "mistral-large-4-0": 1048576,
                    "devstral-2512": 262144, "gpt-oss-120b": 131072,
                    "grok-4.7": 500000, "grok-4.6": 500000, "grok-4.5": 500000, "grok-4": 256000}
+# Output limits their maker documents, where the catalog's smallest across all hosts would cut long replies short.
+OUTPUT_LIMITS = {"glm-5.4": 131072, "glm-5.3": 131072, "glm-5.3-flash": 131072, "glm-5.3-flashx": 131072}
 MODELS_TTL_S = 24 * 3600
 
 
@@ -693,6 +699,8 @@ def model_metadata(model: str, *, cache: dict[str, Any] | None = None) -> dict[s
     window = context_window(model, cache=known)
     if window:
         metadata["context_window"] = window
+    if limit := OUTPUT_LIMITS.get(base_model(model)):
+        metadata["max_output_tokens"] = limit
     return modelmetadata.clean(metadata)
 
 

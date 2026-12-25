@@ -229,7 +229,7 @@ def key_text(env: str) -> str:
         env and providers.api_key(env) else ""
 
 
-PLAN_SERVICES = ("ChatGPT plan", "GitHub Copilot")      # subscriptions: paid by the month, not by the token
+PLAN_SERVICES = ("ChatGPT plan", "GitHub Copilot", "Z.ai GLM Coding Plan API")   # subscriptions: paid by the month
 
 
 def service_text(cfg: dict[str, Any], kind: str = "") -> str:

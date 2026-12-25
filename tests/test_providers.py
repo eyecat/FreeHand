@@ -582,7 +582,7 @@ def test_vendor_request_fields_and_thinking_switches():
     assert qw_off["enable_thinking"] is False and "reasoning_effort" not in qw_off
 
     glm53 = p.body(Stub("https://open.bigmodel.cn/api/paas/v4", "glm-5.3", "low"))
-    assert glm53["thinking"] == {"type": "enabled"} and glm53["reasoning_effort"] == "low"
+    assert glm53["thinking"] == {"type": "enabled", "clear_thinking": False} and glm53["reasoning_effort"] == "low"
     glm5 = p.body(Stub("https://api.z.ai/api/paas/v4", "glm-5", "none"))
     assert glm5["thinking"] == {"type": "disabled"}
 
@@ -602,11 +602,14 @@ def test_glm_5_2_and_later_receive_the_reasoning_effort():
     def body(model, effort, host="https://api.z.ai/api/paas/v4"):
         return providers.Chat().body(_glm_stub(host, model, effort))
 
+    kept = {"type": "enabled", "clear_thinking": False}          # earlier reasoning stays: the prefix never changes
     for model in ("glm-5.4", "glm-5.3-flash", "glm-5.3", "glm-6"):
         on = body(model, "high", "https://open.bigmodel.cn/api/paas/v4")
-        assert on["thinking"] == {"type": "enabled"} and on["reasoning_effort"] == "high"
+        assert on["thinking"] == kept and on["reasoning_effort"] == "high"
         off = body(model, "none")
-        assert off["thinking"] == {"type": "enabled"} and "reasoning_effort" not in off
+        assert off["thinking"] == kept and "reasoning_effort" not in off
+    elsewhere = body("glm-5.4", "high", "https://gateway.example/v1")          # Z.ai's own field: not sent to others
+    assert elsewhere["thinking"] == {"type": "enabled"}
     glm52 = body("glm-5.2", "max")
     assert glm52["thinking"] == {"type": "enabled"} and glm52["reasoning_effort"] == "max"
     glm52_off = body("glm-5.2", "none")

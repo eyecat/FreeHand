@@ -35,6 +35,7 @@ KEY_SERVICES = {
     "qwen": ("Alibaba Qwen", providers.CHAT, "DASHSCOPE_API_KEY"),
     "qwen-cn": ("Alibaba Qwen (CN)", providers.CHAT, "DASHSCOPE_API_KEY"),
     "zai": ("Z.ai GLM", providers.CHAT, "ZAI_API_KEY"),
+    "zai-coding": ("Z.ai GLM Coding Plan", providers.CHAT, "ZAI_API_KEY"),
     "zhipu": ("Zhipu GLM (CN)", providers.CHAT, "ZHIPU_API_KEY"),
     "minimax": ("MiniMax", providers.CHAT, "MINIMAX_API_KEY"),
     "minimax-cn": ("MiniMax (CN)", providers.CHAT, "MINIMAX_API_KEY"),
