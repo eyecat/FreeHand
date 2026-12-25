@@ -436,8 +436,13 @@ created. Its keys, with one line each, are under `_doc` in `DEFAULT_CONFIG`
 one session only.
 
 `max_turns` limits agent loop iterations per run or user message, not across the whole session. Headless sessions
-(default `1000`) get a fresh budget on each resume; interactive sessions default to `null` (no cap). Session turn
+(default `100`) get a fresh budget on each resume; interactive sessions default to `null` (no cap). Session turn
 numbers and usage totals remain cumulative. `max_cost_usd` still limits the total cost of the session.
+
+`max_same_failures` (default `3`, `null` for never) stops a run, headless or interactive, when one command has failed
+that many times in a row with the same output, whatever ran in between. Durations and addresses in the output are
+ignored; a different result starts the count again, and so does your next message. A failing command that prints
+nothing is not counted, since it is usually waiting for something.
 
 ## Environment variables
 

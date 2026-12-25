@@ -83,6 +83,8 @@ class FreehandAgent(BaseAgent):
         # Benchmark runs keep a fixed transport: one JSON response, no prompt_cache_key, and the key from the
         # environment (or none behind a proxy).
         cfg.update(stream=False, prompt_cache_key=False, auth="api_key")
+        # The benchmark has its own time limit and scores whatever is there at the end.
+        cfg.update(max_turns=1000, max_same_failures=None)
         if self.model_name:
             cfg["model"] = self.model_name.split("/", 1)[-1]
         for key, raw in self.overrides.items():

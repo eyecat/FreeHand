@@ -1224,6 +1224,7 @@ const ENDINGS = {
   context_full: "The conversation no longer fits the model's context window.",
   stopped_usage_limit: "Usage limit reached.",
   stopped_max_turns: "Stopped at the limit of model calls for one turn.",
+  stopped_same_failure: "Stopped: the same command kept failing in the same way.",
   stopped_max_cost: "Stopped at this session's cost limit.",
 };
 

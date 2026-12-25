@@ -143,12 +143,12 @@ PRICING: dict[str, dict[str, Any]] = {
     "kimi-k2.6": _per_million(0.60, 0.10, 0.60, 3.00),
     "qwen3.8-max": _per_million(2.00, 0.25, 2.50, 6.00),
     "qwen3.8-flash": _per_million(0.15, 0.016, 0.20, 0.47),
-    "glm-5.3": _per_million(1.40, 0.26, 1.40, 4.40),
-    "glm-5": _per_million(1.00, 0.20, 1.00, 3.20),
     "glm-5.4": _per_million(1.40, 0.26, 1.40, 4.40),
-    "glm-4.7": _per_million(0.60, 0.11, 0.60, 2.20),
+    "glm-5.3": _per_million(1.40, 0.26, 1.40, 4.40),
     "glm-5.3-flash": _per_million(0.15, 0.03, 0.15, 0.50),
     "glm-5.3-flashx": _per_million(0.37, 0.075, 0.37, 1.25),
+    "glm-5": _per_million(1.00, 0.20, 1.00, 3.20),
+    "glm-4.7": _per_million(0.60, 0.11, 0.60, 2.20),
     "minimax-m3": {**_per_million(0.30, 0.06, 0.30, 1.20), "long": _per_million(0.60, 0.12, 0.60, 2.40),
                    "long_above": 512_000},
     "minimax-m3.1-flash": _per_million(0.15, 0.015, 0.15, 0.60),
@@ -214,7 +214,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "tool_output_max_chars": 40000,
     "image_max_bytes": 4000000,
     "status_line": True,
-    "max_turns": 1000,
+    "max_turns": 100,
+    "max_same_failures": 3,
     "max_cost_usd": None,
     "pricing_per_token": None,
     "context_window": None,
@@ -257,6 +258,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "image_max_bytes": "largest image file attached from the person's message (pasted, dropped or named)",
         "status_line": "append a one-line status (turn, context size, tokens, cost, elapsed) after every turn",
         "max_turns": "maximum loop iterations per run or user message; null = unlimited",
+        "max_same_failures": "a run or user message stops when one command has failed this many times in a row with the "
+                             "same output; null = never",
         "max_cost_usd": "the loop stops when the accumulated cost exceeds this; null = unlimited",
         "pricing_per_token": "USD per token used for the cost shown to you: input, cached_input, output and optionally "
                              "cache_write (default: the input rate); null = the built-in price of the model (a gateway "
@@ -553,6 +556,15 @@ def dev_message(text: str) -> dict[str, Any]:
 
 def user_message(parts: list[dict[str, Any]]) -> dict[str, Any]:
     return {"type": "message", "role": "user", "content": parts}
+
+
+def failure_of(result: str) -> str | None:
+    """What a failed command printed, without what differs between identical runs (durations, addresses); None when it
+    succeeded or printed nothing: a silent `test -f` or `grep -q` that fails is usually waiting for something."""
+    body, _, tail = result.rpartition("\n")
+    if not body.strip() or not re.match(r"\[(?:exit (?!0,)|killed after )", tail):
+        return None
+    return re.sub(r"\d+(?:\.\d+)? ?(?:ms|s|seconds?)\b|0x[0-9a-fA-F]+", "", body) + tail.split(",")[0]
 
 
 def truncate_middle(text: str, limit: int, full_path: str | None) -> str:
@@ -1930,6 +1942,7 @@ class Agent:
         # Keep session-wide turn numbers while giving each run its own loop budget.
         start_turn = self.meta["turn"]
         empty_replies = 0
+        failures: dict[str, tuple[str, int]] = {}         # command -> how it last failed, and how often in a row
         progress = _progress.Reminder() if self.cfg.get("progress_updates") is True else None
         rollback: tuple[list[dict[str, Any]], bool] | None = None
         while True:
@@ -2139,6 +2152,11 @@ class Agent:
                         self.journal("tool_error", tool=name, error=result[:3000])
                 self.items.append(self.provider.tool_result(call.get("call_id"), result))
                 self.observe("tool_end", name=name, args=args, result=result)
+                if name == "bash":
+                    command, failure = str(args.get("command")), failure_of(result)
+                    was, times = failures.pop(command, ("", 0))
+                    if failure is not None:
+                        failures[command] = failure, times + 1 if failure == was else 1
             # The next disposable session imports the new tool output too. Keep this estimate out of billing.
             if calls and self.cfg.get("provider") == _providers.COPILOT:
                 self.context_est = m["last_context_tokens"] + _compaction.estimate(self.items[response_start:])
@@ -2155,6 +2173,10 @@ class Agent:
             self.save_transcript()
             self.save_meta()
             self.log(self.status_line()[10:] + f" | {len(calls)} tool calls | {len(self.items)} items")
+            most = self.cfg.get("max_same_failures")
+            stuck = next((c for c, (_, n) in failures.items() if n >= int(most)), None) if most else None
+            if stuck is not None:
+                return "stopped_same_failure", f"this command failed {most} times in a row in the same way: {stuck[:500]}"
             # A reply cut off by the output limit is not the model's decision to stop: it gets another call.
             if not calls and resp.get("status") != "incomplete":
                 return ("replied" if interactive else "done"), reply
