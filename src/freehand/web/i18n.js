@@ -455,6 +455,19 @@
     "Apply progress updates to": "进度汇报应用于",
     "Brief updates before tools, at key findings and when work goes quiet. On by default.":
       "在调用工具前、有重要发现或持续未汇报时简短更新。默认开启。",
+    "Token economy": "节省 Token",
+    ["Restart the local service to use token economy. Reloading the window only refreshes "
+      + "the interface."]: "重启本地服务后即可使用节省 Token，仅重新加载窗口不会更新后端服务。",
+    ["Restart the local service to use token economy. Reloading the window only refreshes "
+      + "the interface. Stop and restart freehand web, then reopen its address."]:
+      "重启本地服务后即可使用节省 Token。请停止并重新启动 freehand web，然后打开新的地址；仅刷新页面不会更新后端。",
+    "Token economy saved": "节省 Token 设置已保存",
+    "Apply token economy to": "节省 Token 应用于",
+    "Asks the model for fewer turns and shorter replies, and shortens long command output. Off by default.":
+      "让模型减少往返次数、精简回复，并缩短过长的命令输出。默认关闭。",
+    "Stopped: the same command kept failing in the same way.": "已停止：同一命令反复以相同方式失败。",
+    ["This conversation is long, and every request re-reads all of it. For a different task, "
+      + "a new conversation costs less."]: "当前对话较长，每次请求都会重新读取全部内容。若是不同的任务，新建对话更省。",
     "Asked": "已提问", "Answered": "已回答", "Sent to the conversation": "已发送至对话",
     "Skip": "跳过", "Waiting for your answer": "等待你的回答", "Something else…": "其他回答…",
     "Questions for you": "待回答问题",

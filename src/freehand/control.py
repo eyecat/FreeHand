@@ -449,6 +449,7 @@ class Controller:
                 "model": cfg.get("model"), "reasoning_effort": cfg.get("reasoning_effort"),
                 "efforts": session.model_efforts(cfg, self.pending.get("model") or cfg.get("model")),
                 "compaction": cfg.get("compaction"), "progress_updates": cfg.get("progress_updates") is True,
+                "economy": cfg.get("economy") is True,
                 "next_question": cfg.get("next_question") is True, "suggestion_turn": self.suggestion_turn,
                 "provider": cfg.get("provider") or "openai-responses", "models_scope": ui.models_scope(cfg),
                 # which saved connection it runs on: the picker keeps recent and favorite models per connection
@@ -1371,7 +1372,7 @@ class Controller:
             if value not in offered:
                 raise ControlError(f"{model} takes the effort {ui.efforts_text(offered)}." if offered
                                    else f"The reasoning effort of {model} cannot be set.")
-        if key in ("progress_updates", "next_question"):
+        if key in ("progress_updates", "economy", "next_question"):
             if type(value) is not bool:
                 raise ControlError(f"{key} must be true or false.")
         elif key == "compaction":
@@ -1409,7 +1410,7 @@ class Controller:
         cfg.update(changes)
         session._atomic_write_json(self.dir / "config.json", cfg)
         self.agent.cfg.update(changes)
-        if key == "progress_updates":
+        if key in ("progress_updates", "economy"):
             self.agent.load_prompt()
         self.mine()                                  # a switch of API is journaled
         if key in ("model", "reasoning_effort"):

@@ -48,6 +48,7 @@ try:                                   # imported as freehand.runtime.agent
     from . import auth as _auth
     from . import providers as _providers
     from . import compaction as _compaction
+    from . import economy as _economy
     from . import progress as _progress
     from . import shellenv as _shellenv
     from . import osutil as _osutil
@@ -58,6 +59,7 @@ except ImportError:                    # run as a script (container mode): its o
     import auth as _auth  # noqa: E402
     import providers as _providers  # noqa: E402
     import compaction as _compaction  # noqa: E402
+    import economy as _economy  # noqa: E402
     import progress as _progress  # noqa: E402
     import shellenv as _shellenv  # noqa: E402
     import osutil as _osutil  # noqa: E402
@@ -203,6 +205,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "reasoning_summary": None,
     "service_tier": None,
     "progress_updates": False,
+    "economy": False,
     "max_output_tokens": None,
     "parallel_tool_calls": True,
     "keep_reasoning_items": True,
@@ -243,6 +246,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "reasoning_summary": "auto | concise | detailed: ask for reasoning summaries to show the person; null = none",
         "service_tier": "openai-responses: processing tier sent unchanged, e.g. priority; null = omit the field",
         "progress_updates": "progress instructions and bounded silence reminders; interactive sessions default to true",
+        "economy": "token-saving instructions, and shorter command output (no escape codes, progress redraws or "
+                   "repeated lines; 16,000 characters at most)",
         "max_output_tokens": "cap on output tokens per model call; null = no cap",
         "parallel_tool_calls": "whether the model may emit several tool calls in one turn (they run in order)",
         "keep_reasoning_items": "keep encrypted reasoning items in the transcript (continuity of reasoning across turns)",
@@ -966,8 +971,9 @@ class Agent:
             if not isinstance(data, dict):
                 raise ValueError("config.json must be a JSON object")
             _compaction.validate(data.get("compaction"))
-            if "progress_updates" in data and type(data["progress_updates"]) is not bool:
-                raise ValueError("progress_updates must be true or false")
+            for key in ("progress_updates", "economy"):
+                if key in data and type(data[key]) is not bool:
+                    raise ValueError(f"{key} must be true or false")
         except Exception as exc:  # noqa: BLE001
             self.notes.append(f"[harness] config.json is not valid JSON ({exc}); the previous settings stay in effect.")
             return
@@ -993,6 +999,8 @@ class Agent:
             self.prompt = self.prompt.replace("Tool: bash.", "Tools: bash, request_user_input.", 1)
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT
+        if self.cfg.get("economy") is True:
+            self.prompt += _economy.PROMPT
 
     def switch_api(self, model: str, provider: str, **settings: Any) -> None:
         """Interactive, between turns: move the session to another API (a /model pick of a model that another API
@@ -1724,7 +1732,10 @@ class Agent:
         text = text[len(prefix):] if text.startswith(prefix) else text
         self.meta["bash_calls"] += 1
         self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
-        shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
+        limit = int(self.cfg.get("tool_output_max_chars") or 40000)
+        if self.cfg.get("economy") is True:
+            text, limit = _economy.compact(text), min(limit, _economy.MAX_CHARS)
+        shown = truncate_middle(text, limit, str(outfile))
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
 

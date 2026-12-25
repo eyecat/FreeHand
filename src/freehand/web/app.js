@@ -6312,7 +6312,7 @@ async function openSettings(tab = null, adding = null) {
   window.freehandWorkbench?.resetModels(adding);
   const progressSession = view.session;
   const communicationScopes = {progress_updates: progressSession ? "current" : "defaults",
-    next_question: progressSession ? "current" : "defaults"};
+    economy: progressSession ? "current" : "defaults", next_question: progressSession ? "current" : "defaults"};
   const mcpDraft = { name: "", target: "", pairs: "" };
   await openDialog((box, done) => {
     const alive = () => dialog.open && dialogResolve === done;
@@ -6377,7 +6377,7 @@ async function openSettings(tab = null, adding = null) {
         const v = data.values;
         pane.append(el("h3", "", "Conversation"));
         const communicationSetting = (key, words) => {
-          const cls = key === "progress_updates" ? "progress" : "suggestion";
+          const cls = {progress_updates: "progress", economy: "economy", next_question: "suggestion"}[key];
           const current = communicationScopes[key] === "current" && progressSession === view.session && view.state;
           const has = (obj) => Object.prototype.hasOwnProperty.call(obj, key);
           const supported = has(v) && (!current || has(view.state));
@@ -6454,6 +6454,14 @@ async function openSettings(tab = null, adding = null) {
           saved: "Progress updates saved", apply: "Apply progress updates to",
           detail: "Brief updates before tools, at key findings and when work goes quiet. On by default.",
           restart: "Restart the local service to use progress updates. Reloading the window only refreshes "
+            + "the interface.",
+        });
+        communicationSetting("economy", {
+          title: "Token economy",
+          saved: "Token economy saved", apply: "Apply token economy to",
+          detail: "Asks the model for fewer turns and shorter replies, and shortens long command output. "
+            + "Off by default.",
+          restart: "Restart the local service to use token economy. Reloading the window only refreshes "
             + "the interface.",
         });
         communicationSetting("next_question", {

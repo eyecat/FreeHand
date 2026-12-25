@@ -42,7 +42,7 @@ INTERACTIVE_NOTE = ("\nThis is an interactive session with a person. A reply wit
 USER_SETTINGS = ("model", "reasoning_effort", "api_base", "auth", "api_key_env", "bash_timeout_s", "request_extra",
                  "shell_environment_policy", "retry_budget_s", "request_max_retries", "stream_max_retries",
                  "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction", "progress_updates",
-                 "next_question", "send_reasoning", "image_max_bytes",
+                 "economy", "next_question", "send_reasoning", "image_max_bytes",
                  "context_window", "max_output_tokens", "model_options", "service_tier",
                  "cache_keepalive_s", "cache_keepalive_max")
 RETRY_BUDGET_S = None
@@ -731,7 +731,7 @@ def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None
     if interactive:
         config.update(max_turns=None, reasoning_summary="auto")   # no turn cap: the person can interrupt any time
         # Someone is watching: tell them what is happening unless they said no. Headless runs keep the runtime's off.
-        config.setdefault("progress_updates", True)
+        config.setdefault("progress_updates", config.get("economy") is not True)
     config["gateway"] = gw
     config["connection_id"] = settings.get("active_connection") or "current"
     config["model_defaults"] = {k: (overrides or {}).get(k, config.get(k)) for k in
@@ -1041,7 +1041,7 @@ def auto_title(d: Path) -> str | None:
         h = Path(td) / "title"
         h.mkdir()
         cfg.update({"workdir": td, "reasoning_effort": "low", "max_turns": 1, "status_line": False,
-                    "progress_updates": False})
+                    "progress_updates": False, "economy": False})
         (h / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
         (h / "prompt.md").write_text(TITLE_PROMPT, encoding="utf-8", newline="\n")
         agent = Agent(h)

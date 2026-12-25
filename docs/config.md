@@ -258,6 +258,25 @@ No extra inference request is needed, and no reasoning summary is required.
 
 When disabled, neither the extra prompt nor new reminders are added; earlier conversation history is left intact.
 
+### Optional token economy
+
+`"economy": true` makes a session spend fewer tokens. It is off by default. Turn it on in **Settings → General →
+Token economy**, in `~/.freehand/config.json` for new sessions, or in a session's own `config.json`. It does two things:
+
+- It adds working habits to the instructions: look things up together, edit and check in one command, check each thing
+  the task asks for once, and write no commentary between calls.
+- It shortens the command output the model reads: escape codes are removed, a progress line shows its last state and
+  four or more identical lines in a row show once, each with a count, and at most 16,000 characters are kept (or
+  `tool_output_max_chars`, when that is lower). The full output stays in the session's `log/outputs/`, and the model is
+  told where when text was cut from the middle.
+
+On 14 small to medium repository tasks, run twice each with GLM-5.3-Flash at high effort and no network, it cut the API
+cost by about 30% (95% interval roughly 15 to 45%). Every run passed its hidden tests with and without it. Two of the 14
+tasks cost more. It has not been measured on other models, larger tasks or interactive use.
+
+New interactive sessions with it on start without progress updates, unless `progress_updates` is set. Changing the
+setting in a running conversation changes its instructions, so the next request cannot reuse the prompt cache.
+
 ### Optional next-question suggestions (web and desktop)
 
 **Settings → General → Next question** is off by default and has its own cost confirmation and scope selector.
