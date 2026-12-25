@@ -2071,6 +2071,11 @@ function showEvent(ev) {
           receipt.append(again);
         }
       }
+      if (good && !view.replaying && view.state?.context_tokens >= 1e5 && view.longTold !== view.session) {
+        view.longTold = view.session;                  // session.LONG_CONTEXT, once each time a session is opened
+        add(el("div", "note", "This conversation is long, and every request re-reads all of it. For a different task, "
+          + "a new conversation costs less."));
+      }
       if (ev.not_sent && ev.not_sent.length) {
         const back = !view.replaying && ev.give_back && ev.give_back.length;
         add(el("div", "note", "Not sent: " + ev.not_sent.join(" / ") + (back ? " · back in the input" : "")));

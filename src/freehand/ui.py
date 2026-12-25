@@ -1392,7 +1392,7 @@ class Interactive:
         self.snaps = Snapshots(session_dir, Path(self.agent.cfg.get("workdir") or self.cwd))
         if self.fresh and self.trusted():
             warm_async(self.snaps.workdir)
-        self.snap_warned = False
+        self.snap_warned = self.long_told = False
         self._said, self._said_at = "", -1                # the reply being streamed, and the items before it
         self.status_cmd.trigger()
 
@@ -2185,6 +2185,10 @@ class Interactive:
         if window and self.agent.meta["last_context_tokens"] >= 0.85 * window and status != "context_full":
             self.renderer.notice(f"The context is {100 * self.agent.meta['last_context_tokens'] / window:.0f}% full. "
                                  "The model sees this too and can trim its transcript; /context lets you do it.", "warn")
+        elif self.agent.meta["last_context_tokens"] >= session.LONG_CONTEXT and not self.long_told:
+            self.long_told = True
+            self.renderer.notice(f"Every request now re-reads {kfmt(self.agent.meta['last_context_tokens'])} tokens. "
+                                 "For a different task, /new starts fresh and costs less.")
         return status in ("replied", "done")
 
     # ---- commands --------------------------------------------------------------------------------------------------- #

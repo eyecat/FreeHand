@@ -146,6 +146,7 @@ CONTEXT_WINDOWS = {"gpt-6.2-astra": 1050000, "gpt-6.2-sol": 1050000, "gpt-6.1-te
                    "grok-4.7": 500000, "grok-4.6": 500000, "grok-4.5": 500000, "grok-4": 256000}
 # Output limits their maker documents, where the catalog's smallest across all hosts would cut long replies short.
 OUTPUT_LIMITS = {"glm-5.4": 131072, "glm-5.3": 131072, "glm-5.3-flash": 131072, "glm-5.3-flashx": 131072}
+LONG_CONTEXT = 100_000           # from here on the person is told once that a new task is cheaper in a new session
 MODELS_TTL_S = 24 * 3600
 
 
