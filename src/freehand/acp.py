@@ -170,7 +170,8 @@ class Conversation:
                         self.tool_update(self.output, "failed")
                         self.tool = None
                     reasons = {"replied": "end_turn", "done": "end_turn", "stopped_refusal": "refusal",
-                               "stopped_max_turns": "max_turn_requests", "context_full": "max_tokens"}
+                               "stopped_max_turns": "max_turn_requests",
+                               "stopped_same_failure": "max_turn_requests", "context_full": "max_tokens"}
                     if self.not_sent:
                         # -32000 as for the busy check in prompt(): nothing was recorded, so the client may resend
                         reply = {"error": {"code": -32000, "message": "Session is running in another Freehand "
