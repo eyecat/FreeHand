@@ -770,6 +770,11 @@ def _chat_sends_reasoning(setting: Any, host: str, slug: str, items: list[dict[s
     return interleaved or "openrouter.ai" in host, fill_empty
 
 
+def zai_host(host: str) -> bool:
+    """Z.ai's own service, in China bigmodel.cn: not another host whose name ends in the same letters."""
+    return host in ("z.ai", "bigmodel.cn") or host.endswith((".z.ai", ".bigmodel.cn"))
+
+
 def _chat_effort(effort: Any, host: str, slug: str) -> dict[str, Any]:
     """Use the provider's field names without changing effort levels. `request_extra` overrides these fields."""
     if not effort:
@@ -799,7 +804,7 @@ def _chat_effort(effort: Any, host: str, slug: str) -> dict[str, Any]:
     if host.endswith(("bigmodel.cn", "z.ai")) or slug.startswith(("glm-4.5", "glm-4.6", "glm-4.7", "glm-5")):
         if re.match(r"glm-(?:5\.[3-9]|[6-9])", slug):     # GLM-5.3 and later always think; disabled -> error
             thinking: dict[str, Any] = {"type": "enabled"}
-            if host.endswith(("bigmodel.cn", "z.ai")):
+            if zai_host(host):
                 # Before 5.4 the standard endpoint drops earlier turns' reasoning unless told not to. Every status line
                 # is a user message, so that would rewrite the cached prefix on each request.
                 thinking["clear_thinking"] = False

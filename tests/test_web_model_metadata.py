@@ -69,6 +69,18 @@ def test_selecting_and_typing_fill_limits_and_unknown_models_clear_only_automati
     assert not chrome_page.exceptions
 
 
+def test_the_suggested_output_limit_follows_the_address(client, chrome_page, catalog):
+    catalog["glm-5.3-flash"] = {"context_window": 200000, "max_output_tokens": 32768}
+    start(chrome_page, client, wb.create(client))
+    settings.open_models(chrome_page)
+    settings.edit(chrome_page, "Default model", "glm-5.3-flash")
+    limits(chrome_page, 1048576, 32768)
+    settings.edit(chrome_page, "Endpoint", "https://api.z.ai/api/coding/paas/v4")         # Z.ai's own limit
+    limits(chrome_page, 1048576, 131072)
+    settings.edit(chrome_page, "Endpoint", "https://gateway.example/v1")
+    limits(chrome_page, 1048576, 32768)
+
+
 def test_automatic_limits_save_per_model_and_existing_sessions_stay_unchanged(client, chrome_page, catalog):
     sid = wb.create(client)
     controller = client.hub.controller(sid)

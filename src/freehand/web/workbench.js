@@ -2242,7 +2242,8 @@
       limitNote.setAttribute("role", "status");
       const automaticLimits = new Map(), manualLimits = new Set(), scopedLimits = new Set();
       const removedModelLimits = new Set();
-      const metadata = new Map();
+      const metadata = new Map();                      // by address too: a service sets its own limits
+      const metadataKey = (id) => `${fields.api_base.value.trim()} ${id}`;
       let limitsRevision = 0, limitsTimer;
       for (const name of ["context_window", "max_output_tokens"]) {
         if (fields[name].value) manualLimits.add(name);
@@ -2257,11 +2258,13 @@
       const refreshLimits = async () => {
         clearTimeout(limitsTimer);
         const revision = ++limitsRevision, id = fields.model.value.trim();
-        let info = metadata.get(id), failed = false;
+        const key = metadataKey(id);
+        let info = metadata.get(key), failed = false;
         if (id && !info) {
           try {
-            info = (await request("model-metadata", { model: id }, null)).metadata || {};
-            metadata.set(id, info);
+            info = (await request("model-metadata", { model: id, api_base: fields.api_base.value.trim() },
+              null)).metadata || {};
+            metadata.set(key, info);
           } catch { failed = true; }
         }
         if (!active(body) || revision !== limitsRevision || fields.model.value.trim() !== id) return;
@@ -2298,12 +2301,14 @@
           : tr("Choose or type a model ID to fill limits from the local catalog. No network lookup is needed.",
             "选择或输入模型 ID，即可从本地目录填入限额，无需联网查询。");
       };
-      fields.model.addEventListener("input", () => {
-        ++limitsRevision;
-        clearTimeout(limitsTimer);
-        limitsTimer = setTimeout(refreshLimits, 150);
-      });
-      fields.model.addEventListener("change", () => { void refreshLimits(); });
+      for (const input of [fields.model, fields.api_base]) {
+        input.addEventListener("input", () => {
+          ++limitsRevision;
+          clearTimeout(limitsTimer);
+          limitsTimer = setTimeout(refreshLimits, 150);
+        });
+        input.addEventListener("change", () => { void refreshLimits(); });
+      }
       const requestFields = [
         jsonField("gateway", tr("Gateway (JSON)", "网关（JSON）"), tr(
           "Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -2401,7 +2406,7 @@
         const got = profile ? await checkConnection(profile.id, view.session) : await api(withCwd("/api/models"));
         if (!active(body) || saving || connectionState() !== connection) return;
         if (got.error) throw got.error;
-        for (const [id, info] of Object.entries(got.metadata || {})) metadata.set(id, info);
+        for (const [id, info] of Object.entries(got.metadata || {})) metadata.set(metadataKey(id), info);
         choices.replaceChildren();
         for (const [id, label] of [["", tr("Choose a model…", "选择模型…")],
           ...got.models.map((id) => [id, id])]) {

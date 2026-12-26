@@ -610,6 +610,8 @@ def test_glm_5_2_and_later_receive_the_reasoning_effort():
         assert off["thinking"] == kept and "reasoning_effort" not in off
     elsewhere = body("glm-5.4", "high", "https://gateway.example/v1")          # Z.ai's own field: not sent to others
     assert elsewhere["thinking"] == {"type": "enabled"}
+    for host in ("quiz.ai", "otherbigmodel.cn"):                               # names that only end like Z.ai's
+        assert "clear_thinking" not in body("glm-5.4", "high", f"https://{host}/v1")["thinking"]
     glm52 = body("glm-5.2", "max")
     assert glm52["thinking"] == {"type": "enabled"} and glm52["reasoning_effort"] == "max"
     glm52_off = body("glm-5.2", "none")

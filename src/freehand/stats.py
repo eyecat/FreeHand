@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 from freehand import session
 from freehand.runtime import osutil
-from freehand.runtime.agent import PRICING, base_model, cached_pricing
+from freehand.runtime.agent import LIST_PRICES, PRICING, base_model, cached_pricing
 
 
 @dataclass
@@ -47,7 +47,8 @@ class Totals:
 
 def estimate(model: str | None, inp: int, cached: int, written: int, out: int) -> float | None:
     name = str(model or "")
-    pr = PRICING.get(name) or PRICING.get(base_model(name)) or cached_pricing(name)
+    pr = (PRICING.get(name) or PRICING.get(base_model(name)) or cached_pricing(name)
+          or LIST_PRICES.get(base_model(name)))
     if not pr:
         return None
     plain = max(inp - cached - written, 0)

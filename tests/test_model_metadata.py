@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from freehand import modelmetadata, session, ui
+from freehand import modelmetadata, session, stats, ui
 from freehand.runtime import auth
 import test_workbench as wb
 from test_connections import add
@@ -141,11 +141,19 @@ def test_bundle_lookup_returns_independent_values_and_missing_snapshot_is_option
 
 @pytest.mark.parametrize("model", ["glm-5.4", "glm-5.3", "glm-5.3-flash"])
 def test_glm_limits_and_prices_are_z_ais_own(model):
-    from freehand.runtime.agent import PRICING
-
-    metadata = session.model_metadata(model, cache={})
+    metadata = session.model_metadata(model, cache={model: {"max_output_tokens": 8192}},     # the catalog's smallest
+                                      api_base="https://api.z.ai/api/coding/paas/v4")
     assert metadata["context_window"] == 1048576 and metadata["max_output_tokens"] == 131072
-    assert PRICING[model]["cached_input"] < PRICING[model]["input"] < PRICING[model]["output"]
+    assert stats.estimate(model, 1_000_000, 0, 0, 0) > stats.estimate(model, 1_000_000, 1_000_000, 0, 0) > 0
+
+
+@pytest.mark.parametrize("api_base", [None, "https://gateway.example/v1", "https://quiz.ai/v1"])
+def test_z_ais_output_limit_is_not_assumed_of_other_services(api_base):
+    model = "glm-5.3-flash"
+    known = session.model_metadata(model, cache={model: {"max_output_tokens": 8192}}, api_base=api_base)
+    assert known["max_output_tokens"] == 8192
+    listed = modelmetadata.lookup("z-ai/glm-5.3-flash")["max_output_tokens"]
+    assert session.model_metadata("z-ai/glm-5.3-flash", cache={}, api_base=api_base)["max_output_tokens"] == listed
 
 
 def test_the_glm_coding_plan_has_its_own_address():

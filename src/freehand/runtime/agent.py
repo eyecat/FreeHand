@@ -145,10 +145,7 @@ PRICING: dict[str, dict[str, Any]] = {
     "kimi-k2.6": _per_million(0.60, 0.10, 0.60, 3.00),
     "qwen3.8-max": _per_million(2.00, 0.25, 2.50, 6.00),
     "qwen3.8-flash": _per_million(0.15, 0.016, 0.20, 0.47),
-    "glm-5.4": _per_million(1.40, 0.26, 1.40, 4.40),
     "glm-5.3": _per_million(1.40, 0.26, 1.40, 4.40),
-    "glm-5.3-flash": _per_million(0.15, 0.03, 0.15, 0.50),
-    "glm-5.3-flashx": _per_million(0.37, 0.075, 0.37, 1.25),
     "glm-5": _per_million(1.00, 0.20, 1.00, 3.20),
     "glm-4.7": _per_million(0.60, 0.11, 0.60, 2.20),
     "minimax-m3": {**_per_million(0.30, 0.06, 0.30, 1.20), "long": _per_million(0.60, 0.12, 0.60, 2.40),
@@ -159,6 +156,13 @@ PRICING: dict[str, dict[str, Any]] = {
     "grok-4.7": {**_per_million(2.00, 0.50, 2.00, 6.00), "long": _per_million(4.00, 1.00, 4.00, 12.00),
                  "long_above": 200_000},
     "grok-4": _per_million(3.00, 0.75, 3.00, 15.00),
+}
+# Z.ai's list prices, for a response that does not say what it cost. Another service may charge more for these models,
+# so a charge it reports comes first: otherwise max_cost_usd would let a run spend past its limit.
+LIST_PRICES: dict[str, dict[str, Any]] = {
+    "glm-5.4": _per_million(1.40, 0.26, 1.40, 4.40),
+    "glm-5.3-flash": _per_million(0.15, 0.03, 0.15, 0.50),
+    "glm-5.3-flashx": _per_million(0.37, 0.075, 0.37, 1.25),
 }
 
 
@@ -1494,6 +1498,8 @@ class Agent:
         rate = self._rates(inp)
         m = self.meta
         reported_cost = u.get("cost_usd")
+        if not rate and not isinstance(reported_cost, (int, float)):
+            rate = LIST_PRICES.get(base_model(priced)) or {}
         if rate:
             plain = max(inp - cached - written, 0)          # input tokens neither read from nor written to the cache
             cost = (plain * float(rate.get("input", 0)) + cached * float(rate.get("cached_input", 0))

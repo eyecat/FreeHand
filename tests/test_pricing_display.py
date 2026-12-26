@@ -30,6 +30,15 @@ def test_gpt_6_1_sol_bills_reads_writes_and_plain_input_separately(tmp_path):
     assert m["cache_write_tokens"] == 15_000
 
 
+def test_a_gateways_own_charge_comes_before_z_ais_list_price(tmp_path):
+    tokens = usage(1_000, out=100)
+    list_price = 1_000 * 0.15e-6 + 100 * 0.5e-6
+    assert charge(tmp_path / "a", "z-ai/glm-5.3-flash", tokens)["cost_usd"] == pytest.approx(list_price)
+    assert charge(tmp_path / "b", "z-ai/glm-5.3-flash", {**tokens, "cost_usd": 0.02})["cost_usd"] == 0.02
+    flat = {"input": 1e-5, "output": 5e-5}
+    assert charge(tmp_path / "c", "z-ai/glm-5.3-flash", {**tokens, "cost_usd": 0.02}, flat)["cost_usd"] == 0.015
+
+
 def test_requests_above_272k_input_use_the_long_context_rates(tmp_path):
     m = charge(tmp_path, "gpt-6-astra", usage(300_000, cached=200_000, out=1_000))
     assert m["cost_usd"] == pytest.approx(100_000 * 20e-6 + 200_000 * 2e-6 + 1_000 * 75e-6)

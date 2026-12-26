@@ -511,7 +511,7 @@ class Workbench:
         if action == "model-metadata":
             model = data.get("model", "")
             require(isinstance(model, str) and len(model) <= 500, "Invalid model ID.")
-            return {"model": model, "metadata": session.model_metadata(model)}
+            return {"model": model, "metadata": session.model_metadata(model, api_base=data.get("api_base"))}
         if action == "advanced":
             settings = session.read_settings()
             # Arbitrary request bodies may contain credentials. Only the routing/knob allowlist is returned.

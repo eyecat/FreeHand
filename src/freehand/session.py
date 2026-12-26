@@ -13,6 +13,7 @@ import re
 import subprocess
 import threading
 import time
+import urllib.parse
 import uuid
 from pathlib import Path
 from typing import Any, BinaryIO, Iterator
@@ -144,7 +145,8 @@ CONTEXT_WINDOWS = {"gpt-6.2-astra": 1050000, "gpt-6.2-sol": 1050000, "gpt-6.1-te
                    "minimax-m3.1-flash": 1048576, "mistral-large-4": 1048576, "mistral-large-4-0": 1048576,
                    "devstral-2512": 262144, "gpt-oss-120b": 131072,
                    "grok-4.7": 500000, "grok-4.6": 500000, "grok-4.5": 500000, "grok-4": 256000}
-# Output limits their maker documents, where the catalog's smallest across all hosts would cut long replies short.
+# Output limits Z.ai documents for its own service, where the catalog's smallest across all hosts would cut long
+# replies short. Another service may refuse a request for this much.
 OUTPUT_LIMITS = {"glm-5.4": 131072, "glm-5.3": 131072, "glm-5.3-flash": 131072, "glm-5.3-flashx": 131072}
 LONG_CONTEXT = 100_000           # from here on the person is told once that a new task is cheaper in a new session
 MODELS_TTL_S = 24 * 3600
@@ -693,14 +695,15 @@ def context_window(model: str, *, cache: dict[str, Any] | None = None) -> int | 
             or modelmetadata.lookup(model).get("context_window") or modelmetadata.lookup(bm).get("context_window"))
 
 
-def model_metadata(model: str, *, cache: dict[str, Any] | None = None) -> dict[str, Any]:
+def model_metadata(model: str, *, cache: dict[str, Any] | None = None, api_base: Any = None) -> dict[str, Any]:
     known = (models_cache().get("models") or {}) if cache is None else cache
     metadata = modelmetadata.lookup(model) or modelmetadata.lookup(base_model(model))
     metadata.update(modelmetadata.clean(known.get(model)))
     window = context_window(model, cache=known)
     if window:
         metadata["context_window"] = window
-    if limit := OUTPUT_LIMITS.get(base_model(model)):
+    host = (urllib.parse.urlparse(str(api_base or "")).hostname or "").lower()
+    if providers.zai_host(host) and (limit := OUTPUT_LIMITS.get(base_model(model))):
         metadata["max_output_tokens"] = limit
     return modelmetadata.clean(metadata)
 

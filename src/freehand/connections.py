@@ -402,7 +402,8 @@ def models(request: dict, cwd: Path) -> dict:
         names = ui.list_models(cfg)
         cache = session.models_cache().get("models") or {}
         return {"models": names, "current": cfg.get("model"),
-                "metadata": {name: session.model_metadata(name, cache=cache) for name in names}}
+                "metadata": {name: session.model_metadata(name, cache=cache, api_base=cfg.get("api_base"))
+                             for name in names}}
     except Exception as exc:
         code, message = discovery_error(exc)
         raise WorkbenchError(message, 502, code="discovery_" + code) from None
