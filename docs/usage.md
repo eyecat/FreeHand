@@ -324,6 +324,26 @@ another process is using the session.
 `schema` is 1. It goes up when an event changes its meaning or loses a field; new events and new fields do not
 change it, so ignore what you do not know.
 
+## The PATH commands get
+
+The model's commands, and yours after `!`, run in a login shell (`bash -lc`), so they have the PATH your bash login
+profile sets, also when Freehand was started from a desktop icon. A profile that sets PATH from scratch, as Debian's
+`/etc/profile` does, drops the folders that only your terminal had, such as an active virtualenv's.
+
+When you start Freehand in a terminal, it compares the two PATHs and names the folders that commands lack, each folder
+once. `freehand doctor` names them every time. The model does not see this, and its commands run as before. What to do
+depends on where the tools belong:
+
+- **One project:** name the tools by their full path in the project's `AGENTS.md`, for example "Run the tests with
+  `.venv/bin/pytest`". Activating an environment in a command lasts for that command only, since each has a new shell.
+- **Every project:** add the folder to PATH at the end of the file your login bash reads: the first of
+  `~/.bash_profile`, `~/.bash_login` and `~/.profile` that exists.
+- **A container:** set PATH in the image, in a file such as `/etc/profile.d/tools.sh`. An `ENV PATH` in the Dockerfile
+  does not survive a login profile that sets PATH from scratch.
+
+Only missing folders are named. A profile that keeps them all in another order, as macOS's does, can still make a
+command find another version of a tool.
+
 ## Trust and permissions
 
 Freehand has no sandbox and does not ask before a command runs. Every command the model runs, and every MCP server it

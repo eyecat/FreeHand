@@ -1079,7 +1079,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     import os as _os
     import stat
 
-    from freehand import session
+    from freehand import pathcheck, session
     ok = True
 
     def row(passed: bool | None, label: str, detail: str) -> None:
@@ -1101,8 +1101,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     shell_bin = osutil.find_bash()
     row(bool(shell_bin), "shell", shell_bin or (
         osutil.NO_BASH if sys.platform == "win32" else "neither bash nor sh found on PATH"))
-    # 3. Credentials & private file permissions
     cfg = session.new_config(Path.cwd(), interactive=True)
+    if shell_bin and sys.platform != "win32":
+        lost = pathcheck.lost_folders(Path.cwd(), cfg.get("shell_environment_policy"))
+        if lost is None:
+            row(None, "PATH", "not checked: the login shell did not say what its PATH is")
+        elif lost:                # a warning, not a failure: the person may well mean it to be so
+            row(None, "PATH", pathcheck.notice(lost).replace("\n", "\n" + " " * 21))
+        else:
+            row(True, "PATH", "commands have every folder of your terminal's PATH")
+    # 3. Credentials & private file permissions
     prob = session.credentials_problem(cfg)
     row(prob is None, "credentials",
         "configured" if prob is None else "not configured — run `freehand login` or set an API key")

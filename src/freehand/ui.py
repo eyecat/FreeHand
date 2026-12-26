@@ -42,8 +42,8 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, questions,
-                      session, style, tui, usercommands)
+from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, pathcheck,
+                      questions, session, style, tui, usercommands)
 from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part, plan_signs
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots, warm_async
@@ -1359,6 +1359,8 @@ class Interactive:
         self.asking: str | None = None                    # the question on screen in place of the input, by its title
         self.status_cmd = hooks.StatusLineCommand(self.status_payload, cwd, on_update=self.refresh,
                                                    idle=lambda: not self.busy)
+        self.path_check: threading.Thread | None = None
+        self.lost_folders: list[str] = []                 # of the terminal's PATH, until the person is told
         self.open(session_dir)
         self.setup_due = session.credentials_problem(self.agent.cfg) is not None   # the sign-in is offered once
         # `freehand "task"`: sent at once, or waiting in the input while the person signs in first
@@ -1730,12 +1732,31 @@ class Interactive:
                 pass
         threading.Thread(target=work, name="freehand-models", daemon=True).start()
 
+    def check_path_later(self) -> None:
+        def work() -> None:
+            try:
+                self.lost_folders = pathcheck.new_folders(self.cwd, self.agent.cfg.get("shell_environment_policy"))
+            except Exception:  # noqa: BLE001  (only a hint: `freehand doctor` has it too)
+                pass
+        if pathcheck.AT_START:
+            self.path_check = threading.Thread(target=work, name="freehand-path", daemon=True)
+            self.path_check.start()
+
+    def tell_path(self) -> None:
+        """Name the folders the model's commands lack, between turns and from the thread that reads the input."""
+        if self.lost_folders and not self.busy:
+            folders, self.lost_folders = self.lost_folders, []
+            self.renderer.notice(pathcheck.notice(folders), "warn")
+            with contextlib.suppress(OSError):
+                pathcheck.remember(folders)
+
     def run(self) -> int:
         from prompt_toolkit.patch_stdout import patch_stdout
         if self.log is not None:
             sys.stdout.write("\x1b[?1049h")    # the alternate screen, left once at the end
             sys.stdout.flush()
         self.banner()
+        self.check_path_later()
         self.refresh_models_later()
         session.sync_catalog_later()
         if connections.saved_models(self.agent.cfg) is None:
@@ -1789,6 +1810,8 @@ class Interactive:
 
     def loop(self, patch_stdout: Any) -> int:
         assert self.prompt is not None
+        if self.path_check:
+            self.path_check.join(0.25)      # usually done by now; a slow profile is told about at the next message
         # inline, output from the working thread appears above the input; on the full screen it goes to the log
         with patch_stdout(raw=True) if self.log is None else contextlib.nullcontext():
             while True:
@@ -1796,6 +1819,7 @@ class Interactive:
                     self.setup_due = False
                     self.login()
                     continue
+                self.tell_path()
                 prefill, self.prefill = self.prefill, ""
                 try:
                     self.prompt.skills = []
@@ -1820,6 +1844,7 @@ class Interactive:
                     continue
                 if not text.strip():
                     continue
+                self.tell_path()
                 try:
                     if self.handle(text) == "quit":
                         break

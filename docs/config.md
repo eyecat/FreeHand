@@ -14,6 +14,7 @@ that uses only its own personal skills. Trusted project skills are still availab
 | `workspaces/` | persistent working directories for No project sessions; kept when conversations are deleted |
 | `models.json` | cached model list and context windows |
 | `history` | what you typed, for the up arrow |
+| `path-notices.json` | the folders you were told commands do not have on PATH (see [The PATH commands get](usage.md#the-path-commands-get)) |
 
 ## `config.json`
 

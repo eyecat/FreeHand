@@ -129,6 +129,8 @@ def isolated_home(tmp_path, monkeypatch):
     # nor the model catalog, which is a public address and not a fake server (the tests of it turn it on)
     monkeypatch.setattr("freehand.session.CATALOG_AUTO", False)
     monkeypatch.setattr("freehand.ui._models_seen", {})
+    # nor a look at the developer's own login profile, which would decide whether a notice appears (as above)
+    monkeypatch.setattr("freehand.pathcheck.AT_START", False)
     # a first command waits two seconds for the files' snapshot and then runs without one. How fast the machine is
     # must not decide whether a test about undo or /diff has a checkpoint (the tests of the limit set it)
     monkeypatch.setattr("freehand.snapshots.TOOL_WAIT_S", 30.0)
