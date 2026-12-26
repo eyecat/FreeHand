@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import re
 
-PROMPT = """
+SILENCE = "Write no commentary between calls. "       # left out when progress updates are on: they win
+PROMPT = f"""
 ## Token economy
 Every request re-reads the whole conversation, and reasoning and output cost the most. Save on how you work, never on
 what you deliver: cover the scope, edge cases and tests you would cover without this section.
@@ -18,7 +19,7 @@ what you deliver: cover the scope, edge cases and tests you would cover without 
 - Before you finish, go through the task sentence by sentence: each behaviour, example and "keep working" clause needs
   one command or test that exercised it. Then stop: do not repeat a check that passed or print what you wrote.
 - When a command fails twice in the same way, change the approach.
-- Write no commentary between calls. End with a few lines: what changed and anything left open.
+- {SILENCE}End with a few lines: what changed and anything left open.
 """
 MAX_CHARS = 16000
 _ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
@@ -36,13 +37,16 @@ def compact(text: str) -> str:
         if last is not None:
             out.extend([last] * run if run < _REPEATS else [last, f"…[the line above {run - 1} more times]…"])
 
-    for line in _ESCAPES.sub("", text).split("\n"):
+    text = _ESCAPES.sub("", text)
+    end = "\n" if text.endswith("\n") else ""                 # it closes the last line: not one more, empty, line
+    for line in text[:len(text) - len(end)].split("\n"):
         states = line.rstrip("\r").split("\r")
-        line = states[-1] + (f" …[{len(states) - 1} earlier states of this line]…" if len(states) > 1 else "")
+        crlf = "\r" if line.endswith("\r") else ""
+        line = states[-1] + (f" …[{len(states) - 1} earlier states of this line]…" if len(states) > 1 else "") + crlf
         if line == last:
             run += 1
             continue
         close()
         last, run = line, 1
     close()
-    return "\n".join(out)
+    return "\n".join(out) + end

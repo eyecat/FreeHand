@@ -1012,7 +1012,8 @@ class Agent:
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT
         if self.cfg.get("economy") is True:
-            self.prompt += _economy.PROMPT
+            silent = self.cfg.get("progress_updates") is not True
+            self.prompt += _economy.PROMPT if silent else _economy.PROMPT.replace(_economy.SILENCE, "")
 
     def switch_api(self, model: str, provider: str, **settings: Any) -> None:
         """Interactive, between turns: move the session to another API (a /model pick of a model that another API
@@ -1747,9 +1748,12 @@ class Agent:
         self.meta["bash_calls"] += 1
         self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
         limit = int(self.cfg.get("tool_output_max_chars") or 40000)
+        whole = text
         if self.cfg.get("economy") is True:
             text, limit = _economy.compact(text), min(limit, _economy.MAX_CHARS)
         shown = truncate_middle(text, limit, str(outfile))
+        if text != whole and shown == text:                     # else the cut in the middle already names the file
+            shown = shown.rstrip("\n") + f"\n…[shortened; full output: {outfile}]…\n"
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
 

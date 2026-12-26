@@ -270,11 +270,12 @@ When disabled, neither the extra prompt nor new reminders are added; earlier con
 Token economy**, in `~/.freehand/config.json` for new sessions, or in a session's own `config.json`. It does two things:
 
 - It adds working habits to the instructions: look things up together, edit and check in one command, check each thing
-  the task asks for once, and write no commentary between calls.
+  the task asks for once, and write no commentary between calls. With progress updates on, that last habit is left out
+  and the updates continue.
 - It shortens the command output the model reads: escape codes are removed, a progress line shows its last state and
   four or more identical lines in a row show once, each with a count, and at most 16,000 characters are kept (or
   `tool_output_max_chars`, when that is lower). The full output stays in the session's `log/outputs/`, and the model is
-  told where when text was cut from the middle.
+  told where whenever anything was left out.
 
 On 14 small to medium repository tasks, run twice each with GLM-5.3-Flash at high effort and no network, it cut the API
 cost by about 30% (95% interval roughly 15 to 45%). Every run passed its hidden tests with and without it. Two of the 14
