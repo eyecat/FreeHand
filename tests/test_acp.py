@@ -13,7 +13,7 @@ import time
 import pytest
 
 from fakes import FakeResponses, call, say
-from freehand import export, session
+from freehand import control, export, session
 from freehand.runtime.agent import Agent
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="ACP is not available on Windows yet")
@@ -206,6 +206,74 @@ def test_saved_model_list_and_unavailable_catalog(peers, tmp_path):
         assert options["currentValue"] == "offline"
         assert options["options"] == [{"value": "offline", "name": "offline"}]
         assert srv.catalog_requests == ["/models"]
+    finally:
+        srv.close()
+
+
+def test_unconfigured_model_defaults_to_first_available_choice(peers, tmp_path):
+    from fake_providers import FakeChat
+
+    srv = FakeChat([{"content": "first"}, {"content": "selected"}])
+    profile = {"provider": "openai-chat", "api_base": srv.url, "auth": "none"}
+    session.write_settings({**profile, "session_titles": "off", "active_connection": "local", "connections": {
+        "local": {"name": "Local", "config": profile, "models": ["small", "big"]}}})
+    try:
+        peer = peers()
+        peer.initialize()
+        setup = {"cwd": str(tmp_path), "mcpServers": []}
+        preview = peer.request("session/options", {"cwd": str(tmp_path)})
+        assert preview["configOptions"][0]["currentValue"] == "small"
+        opened = peer.request("session/new", setup)
+        sid = opened["sessionId"]
+        assert opened["configOptions"] == preview["configOptions"]
+        assert json.loads((session.sessions_dir() / sid / "config.json").read_text())["model"] == "small"
+        assert peer.response(peer.prompt(sid, "first"))["result"]["stopReason"] == "end_turn"
+        initial = [{"configId": "model", "value": "big"}]
+        opened = peer.request("session/new", {**setup, "configOptions": initial})
+        assert opened["configOptions"][0]["currentValue"] == "big"
+        assert peer.response(peer.prompt(opened["sessionId"], "selected"))["result"]["stopReason"] == "end_turn"
+        assert [req["model"] for req in srv.requests] == ["small", "big"]
+        assert peer.request("session/load", {**setup, "sessionId": sid}) == preview
+
+        session.write_settings(profile)
+        assert peer.request("session/options", {"cwd": str(tmp_path)}) == {"configOptions": []}
+        assert peer.request("session/new", setup)["configOptions"] == []
+    finally:
+        srv.close()
+
+
+def test_saved_models_are_listed_without_credentials(peers, tmp_path):
+    profile = {"provider": "openai-responses", "api_base": "https://api.openai.com/v1", "auth": "api_key",
+               "api_key_env": "MISSING_ACP_API_KEY", "model": "first"}
+    session.write_settings({**profile, "active_connection": "offline", "connections": {
+        "offline": {"name": "Offline", "config": profile, "models": ["first", "second"]}}})
+    peer = peers()
+    peer.initialize()
+    opened = peer.request("session/new", {"cwd": str(tmp_path), "mcpServers": []})
+    assert [entry["value"] for entry in opened["configOptions"][0]["options"]] == ["first", "second"]
+    reply = peer.response(peer.prompt(opened["sessionId"], "requires sign-in"))
+    assert reply["error"]["code"] == -32000 and "Authentication required" in reply["error"]["message"]
+
+
+def test_model_switch_requires_reload_after_external_change(peers, tmp_path):
+    srv = FakeResponses([], models=["offline", "alternate"])
+    configure(srv)
+    try:
+        peer = peers()
+        peer.initialize()
+        sid = peer.new(tmp_path)
+        ctl = control.Controller(session.sessions_dir() / sid, tmp_path)
+        try:
+            ctl.configure("model", "alternate")
+            pick = {"sessionId": sid, "configId": "model", "value": "offline"}
+            reply = peer.response(peer.send("session/set_config_option", pick))
+            assert reply["error"]["code"] == -32000 and "reload" in reply["error"]["message"].lower()
+            loaded = peer.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []})
+            assert loaded["configOptions"][0]["currentValue"] == "alternate"
+            assert peer.request("session/set_config_option", pick)["configOptions"][0]["currentValue"] == "offline"
+        finally:
+            ctl.closed = True
+            ctl.suggestions.cancel()
     finally:
         srv.close()
 
@@ -565,6 +633,53 @@ def test_cancel_while_waiting_for_model_response(peers, tmp_path):
     finally:
         release.set()
         srv.close()
+
+
+@pytest.mark.parametrize("method", ["session/options", "session/new", "session/load"])
+def test_cancel_prompt_while_model_catalog_is_blocked(peers, tmp_path, monkeypatch, method):
+    from fakes import send_json
+
+    prompt_entered, finish_prompt = threading.Event(), threading.Event()
+    catalog_entered, finish_catalog = threading.Event(), threading.Event()
+
+    def hold_prompt(_):
+        prompt_entered.set()
+        finish_prompt.wait(10)
+        return [say("late")]
+
+    def hold_catalog(handler):
+        catalog_entered.set()
+        finish_catalog.wait(10)
+        send_json(handler, 200, {"data": [{"id": "offline"}, {"id": "alternate"}]})
+
+    srv = FakeResponses([hold_prompt])
+    catalog = FakeResponses([])
+    monkeypatch.setattr(catalog.httpd.RequestHandlerClass, "do_GET", hold_catalog)
+    configure(srv)
+    try:
+        peer = peers()
+        peer.initialize()
+        sid = peer.new(tmp_path)
+        rid = peer.prompt(sid, "wait for model")
+        assert prompt_entered.wait(5)
+        configure(catalog)
+        params = {"cwd": str(tmp_path), "mcpServers": []}
+        if method == "session/load":
+            params["sessionId"] = session.create(tmp_path, interactive=True).name
+        discovery = peer.send(method, params)
+        assert catalog_entered.wait(5)
+        peer.send("session/cancel", {"sessionId": sid}, notification=True)
+        result = peer.until(lambda msg: msg.get("id") in (rid, discovery))
+        assert result.get("id") == rid and result["result"] == {"stopReason": "cancelled"}
+        finish_catalog.set()
+        selector = peer.response(discovery)["result"]["configOptions"][0]
+        assert selector["currentValue"] == "offline"
+        assert [entry["value"] for entry in selector["options"]] == ["offline", "alternate"]
+    finally:
+        finish_prompt.set()
+        finish_catalog.set()
+        srv.close()
+        catalog.close()
 
 
 def test_a_client_that_does_not_read_stdout_cannot_hold_the_agent_open():

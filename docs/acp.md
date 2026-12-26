@@ -29,8 +29,12 @@ be inherited. Do not put keys in command-line arguments.
 
 Clients with [ACP config options](https://agentclientprotocol.com/protocol/v1/session-config-options) can show a Model
 selector. It lists the session's current model and the models from its connection's saved list or provider catalog.
-If discovery is unavailable, the configured model is still shown. A model change applies to the next turn and is saved
-with the session. New sessions still start with the Freehand defaults or command-line overrides.
+Saved lists are available before sign-in. If discovery is unavailable, the configured model is still shown. If the
+connection has no configured model, Freehand starts with the first model in the list when one is available.
+
+A model change applies to the next turn and is saved with the session. New sessions still use the Freehand defaults
+or command-line overrides. If another Freehand instance changes the session's model or connection, reload the session
+in the ACP client before changing models there.
 
 ### Zed
 

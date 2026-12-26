@@ -17,11 +17,13 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import __version__, acp_mcp, control, mcp, session, ui
+from freehand import __version__, acp_mcp, connections, control, mcp, session, ui
 from freehand.runtime import osutil
 from freehand.runtime.agent import DEFAULT_CONFIG, SessionBusy, image_part
 
 MAX_BYTES = 16 * 1024 * 1024
+SETUP_METHODS = {"session/options", "session/new", "session/load"}
+MODEL_ROUTE_KEYS = ("model", "provider", "api_base", "api_key_env", "auth", "gateway", "connection_id", "accounts")
 
 
 class RpcError(Exception):
@@ -37,9 +39,11 @@ def string(obj: dict[str, Any], key: str) -> str:
 
 
 def model_choices(cfg: dict[str, Any]) -> list[str]:
-    current = cfg.get("model") or DEFAULT_CONFIG["model"]
+    current = cfg.get("model", DEFAULT_CONFIG["model"])
     try:
-        offered = [] if session.credentials_problem(cfg) else ui.offered_models(cfg)
+        offered = connections.saved_models(cfg)
+        if offered is None:
+            offered = [] if session.credentials_problem(cfg) else ui.models_now(cfg)
     except Exception:
         # A catalog request may fail even when the configured model works. Provider errors may contain secrets.
         offered = []
@@ -47,9 +51,23 @@ def model_choices(cfg: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def model_options(models: list[str], current: str) -> dict[str, Any]:
+def model_options(models: list[str], current: str | None) -> dict[str, Any]:
+    if current not in models:
+        return {"configOptions": []}
     return {"configOptions": [{"id": "model", "name": "Model", "category": "model", "type": "select",
                                "currentValue": current, "options": [{"value": name, "name": name} for name in models]}]}
+
+
+def starting_model(cfg: dict[str, Any], models: list[str], requested: str | None = None) -> str | None:
+    for candidate in (requested, cfg.get("model", DEFAULT_CONFIG["model"])):
+        if candidate in models:
+            return candidate
+    return next(iter(models), None)
+
+
+def model_route(cfg: dict[str, Any]) -> tuple[Any, ...]:
+    # Match Agent.load_config for old sessions that omit fields the runtime defaults.
+    return tuple(cfg.get(key, None if key == "api_key_env" else DEFAULT_CONFIG.get(key)) for key in MODEL_ROUTE_KEYS)
 
 
 def initial_model(params: dict[str, Any]) -> str | None:
@@ -197,13 +215,17 @@ class Conversation:
 
     def apply_model(self, model: str) -> None:
         agent = self.ctl.agent
-        if model != agent.cfg["model"]:
-            try:
-                with agent._session_lock():
+        try:
+            with agent._session_lock():
+                saved = json.loads(osutil.read_text(self.ctl.dir / "config.json"))
+                if model_route(saved) != model_route(agent.cfg):
+                    raise RpcError(-32000, "The session model or connection changed in another Freehand instance. "
+                                           "Reload the session before selecting a model.")
+                if model != agent.cfg["model"]:
                     agent.sync()
                     self.ctl.apply_configuration("model", model, save_default=False)
-            except SessionBusy:
-                raise RpcError(-32000, "Session is running in another Freehand process.") from None
+        except SessionBusy:
+            raise RpcError(-32000, "Session is running in another Freehand process.") from None
 
     def prompt(self, rid: Any, blocks: Any, finish: Callable[[Any, dict], None]) -> None:
         text, images = content(blocks)
@@ -303,11 +325,25 @@ class Server:
         self.sessions: dict[str, Conversation] = {}
         self.pending: set[Any] = set()
         self.lock = threading.Lock()
+        self.sessions_lock = threading.Lock()
+        self.closed = threading.Event()
+        self.setup_requests: queue.Queue[tuple[str, Any, Any]] = queue.Queue(maxsize=8)
+        threading.Thread(target=self.run_setups, name="freehand-acp-setup", daemon=True).start()
 
     def finish(self, rid: Any, reply: dict[str, Any]) -> None:
         with self.lock:
-            self.write({"jsonrpc": "2.0", "id": rid, **reply})
+            if not self.closed.is_set():
+                self.write({"jsonrpc": "2.0", "id": rid, **reply})
             self.pending.discard(rid)
+
+    def run_setups(self) -> None:
+        while not self.closed.is_set():
+            try:
+                method, params, rid = self.setup_requests.get(timeout=.1)
+            except queue.Empty:
+                continue
+            if not self.closed.is_set():
+                self.respond(method, params, rid, notification=False)
 
     def receive(self, raw: bytes) -> None:
         try:
@@ -331,8 +367,18 @@ class Server:
                                 "error": {"code": -32600, "message": "Duplicate outstanding request id"}})
                     return
                 self.pending.add(rid)
+        params = msg.get("params", {})
+        if self.initialized and method in SETUP_METHODS:
+            # Catalog discovery may wait on a provider. Keep accepting cancellations while setup runs in order.
+            try:
+                self.setup_requests.put_nowait((method, params, rid))
+            except queue.Full:
+                self.finish(rid, {"error": {"code": -32000, "message": "Too many pending session setup requests."}})
+            return
+        self.respond(method, params, rid, notification=notification)
+
+    def respond(self, method: str, params: Any, rid: Any, *, notification: bool) -> None:
         try:
-            params = msg.get("params", {})
             if not isinstance(params, dict):
                 raise RpcError(-32602, "params must be an object.")
             result = self.dispatch(method, params, rid)
@@ -371,25 +417,27 @@ class Server:
             cwd = self.cwd(params)
             cfg = (self.saved_session(params, cwd, missing_code=-32002)[1] if params.get("sessionId") is not None
                    else session.new_config(cwd, interactive=True, overrides=self.overrides))
-            return model_options(model_choices(cfg), cfg.get("model") or DEFAULT_CONFIG["model"])
+            models = model_choices(cfg)
+            return model_options(models, starting_model(cfg, models))
         if method in ("session/new", "session/load"):
             return self.open(params, load=method == "session/load")
         if method not in ("session/prompt", "session/cancel", "session/set_config_option"):
             raise RpcError(-32601, "Method not found")
         sid = string(params, "sessionId")
-        conv = self.sessions.get(sid)
-        if conv is None:
-            code = -32002 if method == "session/set_config_option" else -32602
-            raise RpcError(code, "Unknown sessionId; create or load the session first.")
-        if method == "session/set_config_option":
-            kind = params.get("type", "id")
-            if string(params, "configId") != "model" or not isinstance(kind, str) or kind == "boolean":
-                raise RpcError(-32602, "Only the model select option can be set.")
-            return conv.set_model(string(params, "value"))
-        if method == "session/cancel":
-            conv.cancel()
-        else:
-            conv.prompt(rid, params.get("prompt"), self.finish)
+        with self.sessions_lock:
+            conv = self.sessions.get(sid)
+            if conv is None:
+                code = -32002 if method == "session/set_config_option" else -32602
+                raise RpcError(code, "Unknown sessionId; create or load the session first.")
+            if method == "session/set_config_option":
+                kind = params.get("type", "id")
+                if string(params, "configId") != "model" or not isinstance(kind, str) or kind == "boolean":
+                    raise RpcError(-32602, "Only the model select option can be set.")
+                return conv.set_model(string(params, "value"))
+            if method == "session/cancel":
+                conv.cancel()
+            else:
+                conv.prompt(rid, params.get("prompt"), self.finish)
         return {}
 
     @staticmethod
@@ -413,22 +461,38 @@ class Server:
         return directory, config
 
     def open(self, params: dict[str, Any], *, load: bool) -> dict[str, Any]:
-        if len(self.sessions) >= 64 and (not load or string(params, "sessionId") not in self.sessions):
-            raise RpcError(-32001, "Too many open sessions; start another ACP connection.")
         cwd = self.cwd(params)
         model = initial_model(params)
         specs = acp_mcp.validate(params.get("mcpServers"), cwd)
-        if load:
-            directory, _ = self.saved_session(params, cwd, missing_code=-32602)
-            sid = directory.name
-            old = self.sessions.get(sid)
+        with self.sessions_lock:
+            if self.closed.is_set():
+                return {}
+            old = self.sessions.get(string(params, "sessionId")) if load else None
+            if old and old.active:
+                raise RpcError(-32000, "Cannot load a session while a prompt is running.")
+            if len(self.sessions) >= 64 and old is None:
+                raise RpcError(-32001, "Too many open sessions; start another ACP connection.")
+            if load:
+                directory, cfg = self.saved_session(params, cwd, missing_code=-32602)
+            else:
+                directory = session.create(cwd, interactive=True, overrides=self.overrides)
+                cfg = json.loads(osutil.read_text(directory / "config.json"))
+        models = model_choices(cfg)
+        with self.sessions_lock:
+            if self.closed.is_set():
+                return {}
+            if old and old.active:
+                raise RpcError(-32000, "Cannot load a session while a prompt is running.")
+            saved = json.loads(osutil.read_text(directory / "config.json"))
+            if model_route(saved) != model_route(cfg):
+                raise RpcError(-32000, "The session model or connection changed during discovery. Try loading again.")
             if old:
-                if old.active:
-                    raise RpcError(-32000, "Cannot load a session while a prompt is running.")
                 old.close()
-                del self.sessions[sid]
-        else:
-            directory = session.create(cwd, interactive=True, overrides=self.overrides)
+                del self.sessions[directory.name]
+            return self.open_conversation(directory, cwd, specs, models, model, load=load)
+
+    def open_conversation(self, directory: Path, cwd: Path, specs: dict[str, Any], models: list[str],
+                          model: str | None, *, load: bool) -> dict[str, Any]:
         broker = acp_mcp.Broker(directory, specs)
         try:
             ctl = control.Controller(directory, cwd)
@@ -444,10 +508,11 @@ class Server:
                                    + (mcp.note(names, session.own_command() + " mcp") if names else "No MCP servers.")
                                    + "\n</context>")
             conv = Conversation(ctl, broker, self.write)
-            conv.models = model_choices(ctl.agent.cfg)
-            if model is not None and model in conv.models:
+            conv.models = models
+            selected = starting_model(ctl.agent.cfg, models, model)
+            if selected and selected != ctl.agent.cfg["model"]:
                 with contextlib.suppress(control.ControlError, RpcError):
-                    conv.set_model(model)
+                    conv.set_model(selected)
             if load:
                 conv.replay()
             self.sessions[directory.name] = conv
@@ -463,9 +528,13 @@ class Server:
         return result
 
     def close(self) -> None:
-        for conv in self.sessions.values():
+        self.closed.set()
+        with self.sessions_lock:
+            sessions = list(self.sessions.values())
+            self.sessions.clear()
+        for conv in sessions:
             conv.cancel()
-        for conv in self.sessions.values():
+        for conv in sessions:
             conv.close()
 
 
