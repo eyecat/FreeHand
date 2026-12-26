@@ -28,10 +28,36 @@ def test_off_by_default_and_applies_to_the_open_conversation(page, tmp_path):
 def test_a_long_conversation_says_once_that_a_new_one_costs_less(page, tmp_path):
     open_session(page, tmp_path)
     notes = "[...document.querySelectorAll('.note')].filter(n => n.textContent.includes('costs less')).length"
-    done = "showEvent({type: 'turn_end', status: 'replied', state: {...view.state, context_tokens: %d}}); true"
-    page.eval(done % 99_000)
+    # the server's order: the turn's end says nothing of its size, the state that follows it does
+    done = ("showEvent({type: 'turn_end', status: '%s', summary: ''}); "
+            "showEvent({type: 'idle', state: {...view.state, context_tokens: %d}}); true")
+    page.eval(done % ("replied", 99_000))
+    page.eval("showEvent({type: 'idle', state: {...view.state, context_tokens: 131000}}); true")     # not after a turn
+    page.eval(done % ("error", 131_000))
     assert page.eval(notes) == 0
-    page.eval(done % 131_000)
-    page.eval(done % 140_000)
+    page.eval(done % ("replied", 131_000))
+    assert page.eval(notes) == 1
+    page.eval(done % ("replied", 140_000))
     assert page.eval(notes) == 1
     ui.review_screenshots(page, "long-conversation")
+    first = page.eval("view.session")
+    open_session(page, tmp_path)
+    page.wait_for(f"view.session !== {first!r}")
+    page.eval(done % ("replied", 131_000))
+    assert page.eval(notes) == 1                                    # once in each conversation
+    page.eval(f"openSession({first!r}).then(() => true)")
+    page.wait_for(f"view.session === {first!r} && Boolean(view.state)")
+    page.eval(done % ("replied", 150_000))
+    assert page.eval(notes) == 0                                    # and not again on coming back
+
+
+def test_a_conversation_stopped_for_repeating_a_failure_counts_as_failed(page, tmp_path):
+    open_session(page, tmp_path)
+    page.eval("window.realApi = api; api = (path, ...rest) => path.startsWith('/api/workbench/tasks') "
+              "? Promise.resolve({items: [{id: 'stuck', title: 'Stuck', project: 'No project', busy: false, "
+              "updated: Date.now() / 1000, status: 'stopped_same_failure', summary: 'make failed 3 times'}]}) "
+              ": realApi(path, ...rest); freehandWorkbench.open('tasks'); true")
+    page.wait_for("Boolean(document.querySelector('.act-tabs [data-filter=failed]'))")
+    page.eval("document.querySelector('.act-tabs [data-filter=failed]').click()")
+    page.wait_for("document.querySelector('.act-now.bad')?.textContent === 'Kept failing: make failed 3 times'")
+    ui.review_screenshots(page, "activity-kept-failing")

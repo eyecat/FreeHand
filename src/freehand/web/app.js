@@ -93,7 +93,7 @@ const view = {
   editing: null, popupItems: [], popupAt: 0, popupPick: null, drawer: null,
   userMessages: new Set(), sending: false, diag: [], sent: [], files: [], commands: [], sidebar: null,
   busyIds: null, changes: null, retry: null, retryTimer: null, callNodes: new Set(), assetTicket: "",
-  assetTimer: null,
+  assetTimer: null, answered: null, longTold: new Set(),
 };
 // What only this browser needs to remember (which projects are folded): gone in a private window, and that is fine.
 const recall = (key, fallback) => {
@@ -1800,7 +1800,17 @@ function showEvent(ev) {
       if (!ev.state?.retry) { view.retry = null; drawRetry(); }
       if (ev.state?.retry && atWork(ev.state)) retryState(ev.state.retry);
       if (ev.state?.transport_notice && atWork(ev.state)) transportNotice(ev.state.transport_notice);
-      if (ev.type === "idle") { loadOverview().catch(() => {}); refreshChanged(); }
+      if (ev.type === "idle") {
+        // Only this state counts the turn that just ended. The limit is session.LONG_CONTEXT.
+        if (view.answered === view.session && ev.state?.context_tokens >= 1e5 && !view.longTold.has(view.session)) {
+          view.longTold.add(view.session);
+          add(el("div", "note", "This conversation is long, and every request re-reads all of it. For a different "
+            + "task, a new conversation costs less."));
+        }
+        view.answered = null;
+        loadOverview().catch(() => {});
+        refreshChanged();
+      }
       if (ev.problem) notice(ev.problem);           // a model chosen mid-turn that could not be set
       break;
     case "user":
@@ -2071,11 +2081,7 @@ function showEvent(ev) {
           receipt.append(again);
         }
       }
-      if (good && !view.replaying && view.state?.context_tokens >= 1e5 && view.longTold !== view.session) {
-        view.longTold = view.session;                  // session.LONG_CONTEXT, once each time a session is opened
-        add(el("div", "note", "This conversation is long, and every request re-reads all of it. For a different task, "
-          + "a new conversation costs less."));
-      }
+      if (!view.replaying) view.answered = good ? view.session : null;
       if (ev.not_sent && ev.not_sent.length) {
         const back = !view.replaying && ev.give_back && ev.give_back.length;
         add(el("div", "note", "Not sent: " + ev.not_sent.join(" / ") + (back ? " · back in the input" : "")));
