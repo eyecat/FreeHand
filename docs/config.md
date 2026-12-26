@@ -212,6 +212,12 @@ upgrade or downgrade levels to fit a model. An unsupported level can return a pr
 level explicitly. Provider-specific field names still differ. Models with only a thinking on/off switch do not
 have a numeric or named effort control. For Chat Completions, `request_extra` remains an explicit wire override.
 
+Lower effort is cheaper but less reliable. On 14 small to medium repository tasks with GLM-5.3-Flash and no network, low
+effort cost about a third of high effort, but 4 of 29 runs failed hidden tests that all 28 high-effort runs passed. Each
+failure was on a different task, and each run reported success. The searches and mechanical edits had no failures, but
+only two such tasks were tested. Use low effort for work of that kind that you can check, and high for implementation.
+Choose the effort when a session starts: in our tests, switching from high to low partway missed the prompt cache.
+
 ### Persistent
 
 For `gpt-6.3-astra` on the OpenAI Responses API with an API key, select **Persistent** in the reasoning
@@ -272,7 +278,8 @@ Token economy**, in `~/.freehand/config.json` for new sessions, or in a session'
 
 On 14 small to medium repository tasks, run twice each with GLM-5.3-Flash at high effort and no network, it cut the API
 cost by about 30% (95% interval roughly 15 to 45%). Every run passed its hidden tests with and without it. Two of the 14
-tasks cost more. It has not been measured on other models, larger tasks or interactive use.
+tasks cost more. At low effort it showed no further saving. It has not been measured on other models, larger tasks or
+interactive use.
 
 New interactive sessions with it on start without progress updates, unless `progress_updates` is set. Changing the
 setting in a running conversation changes its instructions, so the next request cannot reuse the prompt cache.
