@@ -84,7 +84,7 @@ class FreehandAgent(BaseAgent):
         # environment (or none behind a proxy).
         cfg.update(stream=False, prompt_cache_key=False, auth="api_key")
         # The benchmark has its own time limit and scores whatever is there at the end.
-        cfg.update(max_turns=1000, max_same_failures=None)
+        cfg.update(max_turns=1000)
         if self.model_name:
             cfg["model"] = self.model_name.split("/", 1)[-1]
         for key, raw in self.overrides.items():

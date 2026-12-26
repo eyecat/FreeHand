@@ -889,7 +889,7 @@
       body.replaceChildren(bar, list);
       const reviewedAt = (s) => (s.id in seen ? seen[s.id] : s.seen || 0);
       const unread = (s) => !s.busy && s.updated > reviewedAt(s) + 1;
-      const failed = (s) => !s.busy && ["error", "failed", "interrupted"].includes(s.status);
+      const failed = (s) => !s.busy && ["error", "failed", "interrupted", "stopped_same_failure"].includes(s.status);
       // failed ones wait here until looked at, as the unread do: reviewed, they leave, and All still lists them
       const tests = { running: (s) => s.busy, failed: (s) => failed(s) && unread(s), unread, all: () => true };
       const ago = (ts) => {
@@ -909,7 +909,8 @@
           retrying: tr("Retrying…", "正在重试…"), compacting: tr("Compacting the context…", "正在压缩上下文…"),
           tool: tr(`Using ${d.text}…`, `正在使用 ${d.text}…`) }[d.kind] || d.text || tr("Working…", "运行中…");
       const statusText = (s) => ({ replied: tr("Done", "已完成"), error: tr("Failed", "失败"),
-        failed: tr("Failed", "失败"), interrupted: tr("Interrupted", "已中断") })[s.status]
+        failed: tr("Failed", "失败"), interrupted: tr("Interrupted", "已中断"),
+        stopped_same_failure: tr("Kept failing", "反复失败") })[s.status]
         || (s.status ? s.status.replace(/_/g, " ") : tr("Idle", "空闲"));
       const leave = (card) => {                       // fold away, then go; the list says so when it is empty
         if (card.classList.contains("leaving")) return;

@@ -218,7 +218,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "image_max_bytes": 4000000,
     "status_line": True,
     "max_turns": 150,
-    "max_same_failures": 3,
+    "max_same_failures": None,
     "max_cost_usd": None,
     "pricing_per_token": None,
     "context_window": None,
@@ -264,7 +264,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "status_line": "append a one-line status (turn, context size, tokens, cost, elapsed) after every turn",
         "max_turns": "maximum loop iterations per run or user message; null = unlimited",
         "max_same_failures": "a run or user message stops when one command has failed this many times in a row with the "
-                             "same output; null = never",
+                             "same output; null or 0 = never",
         "max_cost_usd": "the loop stops when the accumulated cost exceeds this; null = unlimited",
         "pricing_per_token": "USD per token used for the cost shown to you: input, cached_input, output and optionally "
                              "cache_write (default: the input rate); null = the built-in price of the model (a gateway "
@@ -569,7 +569,8 @@ def failure_of(result: str) -> str | None:
     body, _, tail = result.rpartition("\n")
     if not body.strip() or not re.match(r"\[(?:exit (?!0,)|killed after )", tail):
         return None
-    return re.sub(r"\d+(?:\.\d+)? ?(?:ms|s|seconds?)\b|0x[0-9a-fA-F]+", "", body) + tail.split(",")[0]
+    # A match starts only where a number starts: from every digit, a long run of them would take quadratic time.
+    return re.sub(r"(?<!\d)\d+(?:\.\d+)? ?(?:ms|s|seconds?)\b|0x[0-9a-fA-F]+", "", body) + tail.split(",")[0]
 
 
 def truncate_middle(text: str, limit: int, full_path: str | None) -> str:
@@ -971,12 +972,19 @@ class Agent:
             if not isinstance(data, dict):
                 raise ValueError("config.json must be a JSON object")
             _compaction.validate(data.get("compaction"))
-            for key in ("progress_updates", "economy"):
-                if key in data and type(data[key]) is not bool:
-                    raise ValueError(f"{key} must be true or false")
+            if "progress_updates" in data and type(data["progress_updates"]) is not bool:
+                raise ValueError("progress_updates must be true or false")
         except Exception as exc:  # noqa: BLE001
             self.notes.append(f"[harness] config.json is not valid JSON ({exc}); the previous settings stay in effect.")
             return
+        same = data.get("max_same_failures")
+        for key, ok, takes in (("economy", type(data.get("economy", False)) is bool, "true or false"),
+                               ("max_same_failures", same is None or type(same) is int and same >= 0,
+                                "a whole number or null")):
+            if not ok:
+                del data[key]
+                self.notes.append(f"[harness] {key} in config.json must be {takes}; it is off, and the other settings "
+                                  "are in effect.")
         cfg = dict(DEFAULT_CONFIG)
         cfg.update(data)
         if not data.get("api_key_env"):
@@ -1882,7 +1890,7 @@ class Agent:
                 self.log(f"resumed at turn {self.meta['turn']} ({len(self.items)} items)")
             status, summary = self.run_turn(interactive=False)
             self.finish(status, summary)
-            return 1 if status in ("error", "stopped_usage_limit") else 0
+            return exit_code(status)
 
     def add_user_context(self, text: str) -> None:
         """Interactive, between turns: something the person shares without asking for a turn (e.g. `!command`).
@@ -1922,7 +1930,7 @@ class Agent:
                 raise
             self.meta["status"] = "idle" if status in ("replied", "done") else status
             self.meta["finish_summary"] = None if status in ("replied", "done") else summary
-            if status == "error":
+            if status in ("error", "stopped_same_failure"):       # why it ended, for when the session is reopened
                 self.journal("turn_end", status=status, summary=summary)
             self.save_meta()
             return status, summary
@@ -1979,6 +1987,7 @@ class Agent:
                     rollback[0].append(message.copy())
                 self.journal("user", text=text, queued=True, images=len(images))
                 self.observe("delivered", text=text, images=images)
+                failures.clear()                               # the person has seen it fail, and says to go on
             m["turn"] += 1
             if rollback is None:
                 # The last accepted file can predate queued input or an unverified edit. Compaction replaces the list.
@@ -2080,6 +2089,7 @@ class Agent:
             self.edited_pending = False      # the API accepted what we sent
             if resp.get("_steered"):
                 self.steered(list(resp["_steered"]))
+                failures.clear()
             self.account(resp)
             rollback = None
             if checkpoint is not None:
@@ -2147,10 +2157,12 @@ class Agent:
                 # output: where a bash command's output is being written, for a display to show it as it comes
                 self.observe("tool_start", name=name, args=args,
                              output=str(self.out_path(k)) if name == "bash" and result is None else None)
+                ran = None
                 if result is None:
                     try:
                         if name == "bash":
                             result = self.tool_bash(args, k)
+                            ran = args["command"]
                         elif name == "request_user_input" and interactive and self.user_input is not None:
                             result = self.user_input(args, self._check_cancel)
                             self.journal("tool_result", tool=name, result=result)
@@ -2163,11 +2175,11 @@ class Agent:
                         self.journal("tool_error", tool=name, error=result[:3000])
                 self.items.append(self.provider.tool_result(call.get("call_id"), result))
                 self.observe("tool_end", name=name, args=args, result=result)
-                if name == "bash":
-                    command, failure = str(args.get("command")), failure_of(result)
-                    was, times = failures.pop(command, ("", 0))
+                if ran is not None and self.cfg.get("max_same_failures"):
+                    failure = failure_of(result.replace(str(self.out_path(k)), ""))      # a new file for each call
+                    was, times = failures.pop(ran, ("", 0))
                     if failure is not None:
-                        failures[command] = failure, times + 1 if failure == was else 1
+                        failures[ran] = failure, times + 1 if failure == was else 1
             # The next disposable session imports the new tool output too. Keep this estimate out of billing.
             if calls and self.cfg.get("provider") == _providers.COPILOT:
                 self.context_est = m["last_context_tokens"] + _compaction.estimate(self.items[response_start:])
@@ -2185,12 +2197,17 @@ class Agent:
             self.save_meta()
             self.log(self.status_line()[10:] + f" | {len(calls)} tool calls | {len(self.items)} items")
             most = self.cfg.get("max_same_failures")
-            stuck = next((c for c, (_, n) in failures.items() if n >= int(most)), None) if most else None
+            stuck = next((c for c, (_, n) in failures.items() if n >= most), None) if most else None
             if stuck is not None:
                 return "stopped_same_failure", f"this command failed {most} times in a row in the same way: {stuck[:500]}"
             # A reply cut off by the output limit is not the model's decision to stop: it gets another call.
             if not calls and resp.get("status") != "incomplete":
                 return ("replied" if interactive else "done"), reply
+
+
+def exit_code(status: str) -> int:
+    """What a headless run exits with: 1 when it failed. Reaching max_turns or max_cost_usd is not a failure."""
+    return 1 if status in ("error", "stopped_usage_limit", "stopped_same_failure") else 0
 
 
 def main() -> int:

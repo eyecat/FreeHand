@@ -465,10 +465,12 @@ one session only.
 (default `150`) get a fresh budget on each resume; interactive sessions default to `null` (no cap). Session turn
 numbers and usage totals remain cumulative. `max_cost_usd` still limits the total cost of the session.
 
-`max_same_failures` (default `3`, `null` for never) stops a run, headless or interactive, when one command has failed
-that many times in a row with the same output, whatever ran in between. Durations and addresses in the output are
-ignored; a different result starts the count again, and so does your next message. A failing command that prints
-nothing is not counted, since it is usually waiting for something.
+`max_same_failures` (default `null`, never) stops a run, headless or interactive, when one command has failed that many
+times in a row with the same output, whatever ran in between. Set it to `3`, say, in `~/.freehand/config.json` for new
+sessions, or in a session's own `config.json`. It is off because it also stops good runs: a script that polls until
+something is ready, or a test that keeps failing the same way while its cause is being fixed step by step. Durations and
+addresses in the output are ignored; a different result starts the count again, and so does a message from you. A
+failing command that prints nothing is not counted. A headless run stopped this way exits with status 1.
 
 ## Environment variables
 
