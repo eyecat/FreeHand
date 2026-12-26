@@ -130,6 +130,121 @@ def test_initialize_validation_and_stdout(peers, tmp_path):
     assert not json.loads((session.sessions_dir() / sid / "config.json").read_text())["project_instructions"]
 
 
+def test_model_options_and_selection_over_stdio(peers, tmp_path):
+    srv = FakeResponses([[say("First")], [say("Second")], [say("Third")]],
+                        models=["vendor/quick", "vendor/deep", "vendor/quick"])
+    configure(srv)
+    defaults = session.settings_path().read_bytes()
+    setup = {"cwd": str(tmp_path), "mcpServers": []}
+    quick = {"configId": "model", "value": "vendor/quick"}
+    deep = {"configId": "model", "type": "id", "value": "vendor/deep"}
+    selector = {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "offline",
+                "options": [{"value": name, "name": name} for name in ("vendor/quick", "vendor/deep", "offline")]}
+    try:
+        peer = peers()
+        assert peer.initialize()["agentCapabilities"]["sessionCapabilities"]["options"] == {}
+        before = list(session.sessions_dir().glob("*/config.json"))
+        assert peer.request("session/options", {"cwd": str(tmp_path)}) == {"configOptions": [selector]}
+        assert list(session.sessions_dir().glob("*/config.json")) == before
+        assert srv.catalog_requests == ["/models"] and not srv.requests
+        assert not [msg for msg in peer.seen if msg.get("method") == "session/update"]
+        for entries in ([quick, deep], [{"configId": "model", "value": True}], None):
+            result = peer.response(peer.send("session/new", {**setup, "configOptions": entries}))
+            assert result["error"]["code"] == -32602
+        assert list(session.sessions_dir().glob("*/config.json")) == before
+
+        result = peer.request("session/new", {**setup, "configOptions": [quick, {"configId": "extra", "value": "x"}]})
+        sid = result["sessionId"]
+        installed = {**selector, "currentValue": "vendor/quick"}
+        assert result["configOptions"] == [installed]
+        assert peer.response(peer.prompt(sid, "first"))["result"]["stopReason"] == "end_turn"
+        assert peer.request("session/set_config_option", {"sessionId": sid, **deep}) == {
+            "configOptions": [{**selector, "currentValue": "vendor/deep"}]}
+        reply = peer.response(peer.send("session/set_config_option", {"sessionId": sid, **quick, "value": "unknown"}))
+        assert reply["error"]["code"] == -32602
+        assert peer.response(peer.prompt(sid, "second"))["result"]["stopReason"] == "end_turn"
+        assert peer.request("session/new", setup)["configOptions"] == [selector]
+        peer.close()
+
+        resumed = peers()
+        resumed.initialize()
+        existing = {"cwd": str(tmp_path), "sessionId": sid}
+        result = resumed.request("session/options", existing)
+        assert result["configOptions"][0]["currentValue"] == "vendor/deep"
+        assert not [msg for msg in resumed.seen if msg.get("method") == "session/update"]
+        unknown = resumed.response(resumed.send("session/options", {**existing, "sessionId": "not-found"}))
+        assert unknown["error"]["code"] == -32002
+        assert resumed.request("session/load", {**setup, **existing}) == result
+        assert [u["content"]["text"] for u in updates(resumed, "user_message_chunk")] == ["first", "second"]
+        stale = {**quick, "value": "no-longer-offered"}
+        assert resumed.request("session/load", {**setup, **existing, "configOptions": [stale]}) == result
+        picked = resumed.request("session/load", {**setup, **existing, "configOptions": [quick]})
+        assert picked["configOptions"][0]["currentValue"] == "vendor/quick"
+        assert resumed.response(resumed.prompt(sid, "third"))["result"]["stopReason"] == "end_turn"
+        assert [req["model"] for req in srv.requests] == ["vendor/quick", "vendor/deep", "vendor/quick"]
+        assert session.settings_path().read_bytes() == defaults
+    finally:
+        srv.close()
+
+
+def test_saved_model_list_and_unavailable_catalog(peers, tmp_path):
+    srv = FakeResponses([], models=None)
+    configure(srv)
+    data = session.read_settings()
+    profile = {k: v for k, v in data.items() if k in session.CONNECTION_SETTINGS}
+    session.write_settings({**data, "active_connection": "local", "connections": {
+        "local": {"name": "Local", "config": profile, "models": ["saved-model"]}}})
+    try:
+        peer = peers()
+        peer.initialize()
+        params = {"cwd": str(tmp_path), "mcpServers": []}
+        options = peer.request("session/new", params)["configOptions"][0]
+        assert [o["value"] for o in options["options"]] == ["saved-model", "offline"]
+        assert not srv.catalog_requests
+        session.write_settings(data)
+        options = peer.request("session/new", params)["configOptions"][0]
+        assert options["currentValue"] == "offline"
+        assert options["options"] == [{"value": "offline", "name": "offline"}]
+        assert srv.catalog_requests == ["/models"]
+    finally:
+        srv.close()
+
+
+def test_select_gateway_model_during_prompt_applies_to_next_turn(peers, tmp_path):
+    from fake_providers import FakeAnthropic, text
+    entered, release = threading.Event(), threading.Event()
+
+    def held_reply(_):
+        entered.set()
+        assert release.wait(10)
+        return [say("First")]
+
+    claude_model = "claude-opus-5-5"
+    srv = FakeResponses([held_reply], models=["offline", claude_model])
+    claude = FakeAnthropic([[text("Second")]])
+    session.write_settings({"model": "offline", "session_titles": "off", "gateway": {
+        "api_base": srv.url + "/v1", "api_key_env": "ACP_TEST_KEY", "anthropic_api_base": claude.url}})
+    try:
+        peer = peers()
+        peer.initialize()
+        sid = peer.new(tmp_path)
+        first = peer.prompt(sid, "first")
+        assert entered.wait(5)
+        selected = peer.request("session/set_config_option", {"sessionId": sid, "configId": "model",
+                                                              "value": claude_model})
+        assert selected["configOptions"][0]["currentValue"] == claude_model
+        assert [req["model"] for req in srv.requests] == ["offline"] and not claude.requests
+        release.set()
+        assert peer.response(first)["result"]["stopReason"] == "end_turn"
+        assert peer.response(peer.prompt(sid, "second"))["result"]["stopReason"] == "end_turn"
+        assert [req["model"] for req in claude.requests] == [claude_model]
+        assert "First" in json.dumps(claude.requests[0]["messages"])
+    finally:
+        release.set()
+        srv.close()
+        claude.close()
+
+
 def test_prompt_bash_stream_and_reload(peers, tmp_path):
     srv = FakeResponses([[call("bash", 1, command="printf acp-demo > result.txt; printf running")],
                          [say("Done ✓")], [say("Resumed")]])
@@ -298,7 +413,7 @@ def test_load_replays_a_history_longer_than_the_output_queue(peers, tmp_path):
             f.write(json.dumps({"kind": "assistant", "text": f"answer {n}"}) + "\n")
     resumed = peers()
     resumed.initialize()
-    assert resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []}) == {}
+    assert resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []})["configOptions"]
     asked = [u["content"]["text"] for u in updates(resumed, "user_message_chunk")]
     answered = [u["content"]["text"] for u in updates(resumed, "agent_message_chunk")]
     assert asked == [f"question {n}" for n in range(turns)]

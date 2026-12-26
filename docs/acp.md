@@ -23,10 +23,14 @@ Set defaults through Freehand's normal configuration, or put per-process overrid
 freehand --provider openai-chat --api-base http://localhost:8000/v1 --model local-model acp
 ```
 
-Overrides apply to new sessions, not to global defaults or the configuration of a loaded session. ACP model/mode
-selectors are not exposed in this version. Clients launched outside a terminal may have a different `PATH` and
-environment; use an absolute executable path and arrange for any required API-key environment variable to be
-inherited. Do not put keys in command-line arguments.
+Overrides set the starting configuration for new sessions. Clients launched outside a terminal may have a different
+`PATH` and environment. Use an absolute executable path and arrange for any required API-key environment variable to
+be inherited. Do not put keys in command-line arguments.
+
+Clients with [ACP config options](https://agentclientprotocol.com/protocol/v1/session-config-options) can show a Model
+selector. It lists the session's current model and the models from its connection's saved list or provider catalog.
+If discovery is unavailable, the configured model is still shown. A model change applies to the next turn and is saved
+with the session. New sessions still start with the Freehand defaults or command-line overrides.
 
 ### Zed
 
@@ -81,14 +85,18 @@ A host such as Chrome ACP or OpenBot can launch the same command and supply its 
 ## Supported protocol surface
 
 - `initialize`: negotiates protocol version 1 and declares only implemented capabilities.
-- `session/new`: creates a normal Freehand session in an existing absolute `cwd`.
+- `session/options`: previews the model choices and selection for a new or saved session without opening it.
+- `session/new`: creates a normal Freehand session in an existing absolute `cwd` and returns its model selector.
+- `session/set_config_option`: chooses an advertised model for the session and returns the updated selector.
 - `session/prompt`: streams assistant text, reasoning when provided by the model, tool starts, running command output
   and final tool status. The result reports the turn's stop reason. Invalid or unsupported content is rejected.
   A retry notice separates restarted model output; already-streamed partial text cannot be retracted over ACP.
 - `session/cancel`: stops the model request and running command, including an active session MCP request. The original
   prompt resolves as `cancelled` after turn cleanup. A later prompt can continue the session.
 - `session/load`: uses an exact Freehand session ID, replays saved messages and tools, and binds the client's current
-  MCP servers. The supplied `cwd` must match the saved working directory. History is replayed, not re-executed.
+  MCP servers. The supplied `cwd` must match the saved working directory. Returns the loaded session's model selector.
+
+Both `session/new` and `session/load` accept an initial model choice through `configOptions`.
 
 Text, resource links, embedded UTF-8 resources and supported images are accepted. Resource links are passed to the
 model as references; the adapter does not fetch arbitrary URLs. Binary resources other than supported images and
@@ -154,11 +162,11 @@ personal Freehand home is used.
 For an independent check with the official Python SDK (optional, pinned, not a production dependency):
 
 ```bash
-uv run --no-sync --with agent-client-protocol==0.8.1 python tests/acp_sdk_smoke.py
+uv run --no-sync --with agent-client-protocol==1.1.0 python tests/acp_sdk_smoke.py
 ```
 
-This exercises initialization, a prompt, tool updates, actual long-command cancellation, process restart, history
-load and another prompt. It does not skip cancellation and is not ACP certification.
+This exercises model enumeration, initial selection, switching, prompts, tool updates, long-command cancellation,
+process restart and history load. It verifies which model each prompt sends to the provider.
 
 The initial implementation was verified locally on macOS with these tests and the SDK check. **Interactive Zed,
 JetBrains, Chrome ACP/OpenBot and WSL acceptance remain unverified.** Before claiming a particular client works, use

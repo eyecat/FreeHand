@@ -1390,6 +1390,10 @@ class Controller:
                     if connection:
                         self.pending["connection"] = connection
                 return
+        self.apply_configuration(key, value, connection)
+
+    def apply_configuration(self, key: str, value: Any, connection: Any = None, *, save_default: bool = True) -> None:
+        """Apply a validated setting between turns."""
         self.suggestions.cancel()
         if connection:
             self.move(connection, value)
@@ -1412,6 +1416,8 @@ class Controller:
         if key == "progress_updates":
             self.agent.load_prompt()
         self.mine()                                  # a switch of API is journaled
+        if not save_default:
+            return
         if key in ("model", "reasoning_effort"):
             session.save_session_setting(self.agent.cfg, key, value)
         else:

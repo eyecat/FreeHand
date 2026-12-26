@@ -79,16 +79,24 @@ class FakeResponses:
     """Scripted Responses API: each entry is a list of output items (or a callable returning one) for one request.
     Streams server-sent events when the request asks for it, otherwise returns one JSON response."""
 
-    def __init__(self, script):
+    def __init__(self, script, *, models=None):
         self.script = list(script)
         self.requests: list[dict] = []
         self.paths: list[str] = []
         self.headers: list[dict] = []
+        self.catalog_requests: list[str] = []
         srv = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
+
+            def do_GET(self):
+                srv.catalog_requests.append(self.path)
+                if models is not None and self.path.rstrip("/").endswith("/models"):
+                    send_json(self, 200, {"data": [{"id": name} for name in models]})
+                else:
+                    self.send_error(404)
 
             def do_POST(self):
                 n = int(self.headers.get("Content-Length") or 0)
